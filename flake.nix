@@ -1,0 +1,89 @@
+{
+  description = "Homelab on NixOS: Forgejo, Paperless-ngx, Jellyfin, Uptime Kuma, AdGuard, Traefik and Tailscale as native systemd services";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    sops-nix = {
+      url = "github:Mic92/sops-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs =
+    {
+      self,
+      nixpkgs,
+      sops-nix,
+      ...
+    }:
+    let
+      lib = nixpkgs.lib;
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+
+      mkHost =
+        modules:
+        lib.nixosSystem {
+          modules = [ self.nixosModules.default ] ++ modules;
+        };
+    in
+    {
+      # The reusable part: import this in any NixOS configuration and set `homelab.*`.
+      nixosModules = {
+        default = {
+          imports = [
+            ./modules
+            sops-nix.nixosModules.sops
+          ];
+        };
+      };
+
+      # Add more machines here (one `hosts/<name>` directory each).
+      nixosConfigurations.homelab = mkHost [ ./hosts/homelab ];
+
+      packages = forAllSystems (pkgs: {
+        init = pkgs.callPackage ./scripts/init.nix { };
+        neon-bootstrap = pkgs.callPackage ./scripts/neon-bootstrap.nix { };
+      });
+
+      apps = forAllSystems (pkgs: {
+        init = {
+          type = "app";
+          program = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.init;
+        };
+        neon-bootstrap = {
+          type = "app";
+          program = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.neon-bootstrap;
+        };
+      });
+
+      devShells = forAllSystems (pkgs: {
+        default = pkgs.mkShell {
+          packages = with pkgs; [
+            sops
+            age
+            nixfmt
+            statix
+            deadnix
+            nvd
+            nixos-anywhere
+          ];
+        };
+      });
+
+      formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
+
+      checks = forAllSystems (pkgs: {
+        # Pure-evaluation assertions about the example host; see tests/invariants.nix.
+        invariants = import ./tests/invariants.nix {
+          inherit pkgs;
+          nixos = self.nixosConfigurations.homelab;
+        };
+        # Building the packages runs shellcheck on the scripts (writeShellApplication).
+        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) init neon-bootstrap;
+      });
+    };
+}

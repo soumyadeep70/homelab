@@ -1,0 +1,5 @@
+# `nix run .#init` replaces the placeholder below with the public half of your age key.
+# Add more recipients (a second admin, a backup key) as extra `- age:` lines; then `sops updatekeys`.
+creation_rules:
+  - path_regex: secrets/.*\.yaml$
+    age: AGE_PUBLIC_KEY_HERE

@@ -1,0 +1,102 @@
+// Grafana Alloy -> Grafana Cloud, running natively under systemd.
+//
+// Credentials and endpoints arrive through the unit's environment (see modules/observability.nix):
+// URLs and user IDs are plain Nix options, the API token comes from sops-nix.
+// Two placeholders in this file (UNIT_INCLUDE and TRAEFIK_METRICS_ADDR, wrapped in at-signs) are filled
+// in by Nix at build time.
+//
+// Job names follow Grafana Cloud's Linux integration conventions so its dashboards fit.
+
+// ---------- destinations ----------
+prometheus.remote_write "cloud" {
+  endpoint {
+    url = sys.env("GCLOUD_PROM_URL")
+    basic_auth {
+      username = sys.env("GCLOUD_PROM_USER")
+      password = sys.env("GCLOUD_API_TOKEN")
+    }
+  }
+}
+
+loki.write "cloud" {
+  endpoint {
+    url = sys.env("GCLOUD_LOKI_URL")
+    basic_auth {
+      username = sys.env("GCLOUD_LOKI_USER")
+      password = sys.env("GCLOUD_API_TOKEN")
+    }
+  }
+}
+
+// ---------- host metrics + systemd unit state ----------
+// Runs directly on the host, so no /host/* mounts or rootfs remapping are needed.
+prometheus.exporter.unix "host" {
+  enable_collectors = ["systemd"]
+
+  systemd {
+    // Only the units this flake manages: keeps series well inside the free tier.
+    unit_include  = "@UNIT_INCLUDE@"
+    enable_restarts = true
+  }
+}
+
+prometheus.scrape "host" {
+  job_name        = "integrations/node_exporter"
+  targets         = prometheus.exporter.unix.host.targets
+  forward_to      = [prometheus.remote_write.cloud.receiver]
+  scrape_interval = "60s"
+}
+
+// ---------- per-service CPU / memory / IO (cgroup v2) ----------
+// The native replacement for per-container metrics: every systemd service is a cgroup.
+prometheus.exporter.cadvisor "services" {
+  docker_only                = false
+  storage_duration           = "5m"
+  raw_cgroup_prefix_allowlist = ["/system.slice/"]
+}
+
+prometheus.scrape "services" {
+  job_name        = "integrations/cadvisor"
+  targets         = prometheus.exporter.cadvisor.services.targets
+  forward_to      = [prometheus.remote_write.cloud.receiver]
+  scrape_interval = "60s"
+}
+
+// ---------- traefik metrics (loopback-only `traefik` entrypoint) ----------
+prometheus.scrape "traefik" {
+  job_name        = "traefik"
+  targets         = [{"__address__" = "@TRAEFIK_METRICS_ADDR@", "instance" = constants.hostname}]
+  forward_to      = [prometheus.remote_write.cloud.receiver]
+  scrape_interval = "60s"
+}
+
+// ---------- logs: the systemd journal ----------
+// Replaces Docker log discovery. `unit` is the full unit name, `service` drops the ".service" suffix.
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "(.+)\\.service"
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    target_label  = "syslog_identifier"
+  }
+}
+
+loki.source.journal "systemd" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "integrations/node_exporter", host = constants.hostname }
+  forward_to    = [loki.write.cloud.receiver]
+}
