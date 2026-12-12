@@ -1,0 +1,42 @@
+{
+  "nix.enableLanguageServer": true,
+  "nix.serverPath": "nixd",
+  "nix.serverSettings": {
+    "nixd": {
+      "nixpkgs": {
+        "expr": "import (builtins.getFlake (builtins.toString ./.)).inputs.nixpkgs { }"
+      },
+      "formatting": { "command": ["nixfmt"] },
+      "options": {
+        "nixos": {
+          "expr": "(builtins.getFlake (builtins.toString ./.)).nixosConfigurations.homelab.options"
+        }
+      }
+    }
+  },
+  "[nix]": {
+    "editor.defaultFormatter": "jnoortheen.nix-ide",
+    "editor.formatOnSave": true,
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true
+  },
+
+  "shellcheck.enable": true,
+  "shellcheck.customArgs": ["-x"],
+  "[shellscript]": { "editor.tabSize": 2 },
+  "[makefile]": { "editor.insertSpaces": false, "editor.tabSize": 4 },
+  "[yaml]": { "editor.tabSize": 2, "editor.formatOnSave": false },
+  "[markdown]": { "files.trimTrailingWhitespace": false, "editor.wordWrap": "on" },
+
+  "files.readonlyInclude": {
+    "secrets/homelab.yaml": true,
+    "flake.lock": true
+  },
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "editor.rulers": [100],
+  "files.exclude": { "**/result": true, "**/result-*": true }, // symlinks into /nix/store
+  "files.watcherExclude": { "**/result*/**": true, "**/.direnv/**": true },
+  "search.exclude": { "**/result*": true, "**/flake.lock": true },
+  "terminal.integrated.defaultProfile.linux": "bash"
+}

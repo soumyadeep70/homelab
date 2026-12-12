@@ -2,7 +2,7 @@
   description = "Homelab on NixOS: Forgejo, Paperless-ngx, Jellyfin, Uptime Kuma, AdGuard, Traefik and Tailscale as native systemd services";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -23,6 +23,22 @@
         "aarch64-linux"
       ];
       forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+
+      # One tool list for `nix develop` and for the dev container (`packages.dev-tools`).
+      devTools =
+        pkgs: with pkgs; [
+          sops
+          age
+          nixfmt
+          statix
+          deadnix
+          nvd
+          nixos-anywhere
+          nixd
+          shellcheck
+          jq
+          gnumake
+        ];
 
       mkHost =
         modules:
@@ -45,6 +61,11 @@
       nixosConfigurations.homelab = mkHost [ ./hosts/homelab ];
 
       packages = forAllSystems (pkgs: {
+        # `nix profile install .#dev-tools` puts every tool on PATH (used by .devcontainer).
+        dev-tools = pkgs.buildEnv {
+          name = "homelab-dev-tools";
+          paths = devTools pkgs;
+        };
         init = pkgs.callPackage ./scripts/init.nix { };
         neon-bootstrap = pkgs.callPackage ./scripts/neon-bootstrap.nix { };
       });
@@ -61,17 +82,7 @@
       });
 
       devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell {
-          packages = with pkgs; [
-            sops
-            age
-            nixfmt
-            statix
-            deadnix
-            nvd
-            nixos-anywhere
-          ];
-        };
+        default = pkgs.mkShell { packages = devTools pkgs; };
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);

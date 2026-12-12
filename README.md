@@ -56,6 +56,23 @@ sudo homelab-doctor                     # on the host: services, tailnet, DNS, T
 `secrets/homelab.yaml` as shipped is a **placeholder encrypted to a discarded key** so the flake evaluates
 out of the box. `nix run .#init` replaces it with one encrypted to *your* key.
 
+## Developing on a machine without NixOS
+
+Open the folder in VS Code and choose **Reopen in Container** (needs Docker or Podman; Codespaces works too).
+`.devcontainer/` installs Nix with flakes and then installs the tools from this repo's own pinned flake
+(`nix profile install .#dev-tools`: `nil`, `nixfmt`, `shellcheck`, `sops`, `age`, `statix`, `deadnix`, `nvd`,
+`nixos-anywhere`, `make`), so your editor uses the same versions as CI. `.vscode/settings.json` turns on format-on-save for
+Nix, makes `secrets/homelab.yaml` and `flake.lock` read-only in the editor, and keeps `make` files on tabs.
+
+```sh
+make check      # evaluate everything + run the invariants (no build, no VM)
+nix fmt         # format
+nix develop     # the same tools in any terminal, with or without VS Code
+```
+
+Your sops age key is **not** mounted into the container by default: every extension in it could read it. An opt-in mount is
+shown (commented) in `devcontainer.json`. Without Docker, `nix develop` on any machine with Nix gives you the same tools.
+
 ## Layout
 
 ```
@@ -74,6 +91,7 @@ secrets/                  homelab.example.yaml (template) and homelab.yaml (sops
 scripts/                  `init` and `neon-bootstrap` (packaged as flake apps)
 tests/invariants.nix      security properties, checked at `nix flake check`
 docs/                     DESIGN.md (decisions and reasoning), OPERATIONS.md (run it, move to it)
+.devcontainer/ .vscode/   development environment for machines without NixOS
 ```
 
 ## Adding a service

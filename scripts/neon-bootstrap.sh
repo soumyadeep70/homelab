@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # One Neon project per service; prints the connection details. Safe to re-run.
 #
 #   NEON_API_KEY=napi_... nix run .#neon-bootstrap
