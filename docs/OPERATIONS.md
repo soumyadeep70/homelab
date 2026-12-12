@@ -11,6 +11,7 @@ The reasoning behind the choices is in [DESIGN.md](DESIGN.md).
 6. [Backups and disaster recovery](#6-backups-and-disaster-recovery)
 7. [Migrating from the compose repo](#7-migrating-from-the-compose-repo)
 8. [Troubleshooting](#8-troubleshooting)
+9. [Running in an Incus container](#9-running-in-an-incus-container)
 
 ---
 
@@ -76,6 +77,8 @@ make switch TARGET=you@host              # once you are happy
 
 # 4b. a bare machine (wipes the disk)
 make install TARGET=root@<ip>            # nixos-anywhere
+
+# 4c. an Incus / LXC container: use the `homelab-incus` host, see section 9
 ```
 
 The age key must reach the host before the first activation can decrypt anything:
@@ -291,3 +294,65 @@ so as long as you do not run both stacks at once, you can `make up` on the old h
 
 Emergency access if the tailnet is unavailable: **SSH to the host** over the LAN (the one port the host file opens).
 From there everything is `systemctl` and `journalctl`. There is no separate break-glass web UI any more.
+
+---
+
+## 9. Running in an Incus container
+
+The flake has a second output, `homelab-incus`: the **same** host configuration with
+`hosts/homelab/incus.nix` in place of `hardware-configuration.nix`. It works in an unprivileged
+system container, but three things are required on the **Incus side**. The Nix config cannot supply them,
+and without them the config evaluates fine and then fails at runtime.
+
+| Requirement | Why | Failure without it |
+|---|---|---|
+| `security.nesting=true` | The NixOS units use systemd sandboxing (private `/tmp`, `ProtectSystem`, `PrivateUsers`, `DynamicUser`), which needs namespaces inside the container | services die with `status=226/NAMESPACE` |
+| `/dev/net/tun` passed in | Tailscale needs a real `tailscale0` interface. Userspace-networking mode would not work: it creates no interface, so the `tailscale0` firewall rules would match nothing | `tailscaled` fails; nothing is reachable |
+| Host kernel has netfilter (`nf_tables` / iptables), and is 6.4 or newer | The container manages its own firewall but cannot load modules; sops-nix's tmpfs secrets are only safe against swap from 6.4 | firewall unit fails, or secrets could reach swap on an old kernel |
+
+What `incus.nix` changes, and why (all evaluated, none run: see DESIGN.md D19):
+
+* imports nixpkgs' `lxc-container.nix`: sets `boot.isContainer` and the hook that repoints `/sbin/init` at the
+  new generation on every switch. **Without it the container reboots into its original image and your config is gone.**
+* `sops.useTmpfs = true`: sops-nix's default ramfs cannot be mounted in an unprivileged container.
+* `networking.firewall.checkReversePath = false`: avoids needing a kernel module only the host can load.
+  The filter is redundant for this design (admin ports exist only on `tailscale0`, plus `ts-only`).
+
+### Create and deploy
+
+```sh
+# 1. the container (check `incus image list images: nixos` for the newest NixOS image;
+#    the first switch moves it to the release this flake pins)
+incus launch images:nixos/<release> homelab -c security.nesting=true
+incus config device add homelab tun unix-char path=/dev/net/tun
+incus restart homelab
+
+# 2. optional: give it real storage instead of its root filesystem
+incus config device add homelab backup disk source=/mnt/backup path=/mnt/backup shift=true
+incus config device add homelab media  disk source=/tank/media path=/srv/media readonly=true shift=true
+#    then in hosts/homelab/default.nix:  homelab.backup.repository = "/mnt/backup/restic";
+
+# 3. the age key, before the first activation
+incus file push ~/.config/sops/age/keys.txt homelab/var/lib/sops-nix/key.txt --create-dirs --mode 0600
+
+# 4. first switch, from inside (nothing is reachable over SSH yet)
+incus file push -r ../homelab-nix homelab/root/
+incus exec homelab -- env NIX_CONFIG='experimental-features = nix-command flakes' \
+    nixos-rebuild switch --flake /root/homelab-nix#homelab-incus
+```
+
+After that the config contains your `admin` user and SSH key, so from your workstation:
+`make switch HOST=homelab-incus TARGET=admin@<container-ip>`, and `make diff HOST=homelab-incus` as usual.
+Verify with `incus exec homelab -- homelab-doctor`, then the checks in section 3 (the non-tailnet device must still fail to connect).
+
+### What to expect
+
+* **Network.** On Incus's default NAT bridge, the container's ports are not reachable from your LAN at all unless you add a
+  proxy device or forward, which gives you a third layer in front of the container's own firewall. The container is its own
+  Tailscale node, so the admin plane is reachable over the tailnet exactly as on bare metal.
+* **Metrics.** Alloy sees the container's view: with lxcfs, CPU and memory reflect the container's limits, not the host's. The
+  cgroup (per-service) metrics are scoped to the container. If cAdvisor misbehaves here, drop it as described in the troubleshooting table.
+* **Backups.** An in-container repository dies with the container. Mount external storage as above.
+* **GPU transcoding for Jellyfin.** Add an Incus `gpu` device, set `homelab.jellyfin.hardwareAcceleration = true`, and make sure the
+  `render`/`video` group ids inside the container match the device's group (`gid=` on the device).
+* **Do not combine** `homelab` and `homelab-incus` on one machine: pick the target that matches where it runs.

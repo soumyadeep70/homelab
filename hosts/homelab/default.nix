@@ -1,8 +1,8 @@
-# Example host. Everything homelab-specific is `homelab.*`; the rest is ordinary NixOS.
+# Shared host configuration. Everything homelab-specific is `homelab.*`; the rest is ordinary NixOS.
+# Where it runs is chosen in flake.nix: bare metal/VM adds ./hardware-configuration.nix,
+# an Incus/LXC container adds ./incus.nix.
 { pkgs, ... }:
 {
-  imports = [ ./hardware-configuration.nix ];
-
   networking.hostName = "homelab";
   time.timeZone = "UTC";
   system.stateVersion = "26.05"; # the release you FIRST installed; never bump it to "upgrade"

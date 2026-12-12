@@ -53,6 +53,9 @@ make install TARGET=root@<ip>           # bare machine (wipes it!), or:  make sw
 sudo homelab-doctor                     # on the host: services, tailnet, DNS, TLS, Neon, backups
 ```
 
+Running in an **Incus/LXC container** instead? Use the `homelab-incus` output (`hosts/homelab/incus.nix`) and read
+[OPERATIONS.md §9](docs/OPERATIONS.md#9-running-in-an-incus-container): it needs `security.nesting` and `/dev/net/tun` on the Incus side.
+
 `secrets/homelab.yaml` as shipped is a **placeholder encrypted to a discarded key** so the flake evaluates
 out of the box. `nix run .#init` replaces it with one encrypted to *your* key.
 
@@ -86,7 +89,7 @@ modules/
   backup.nix              restic (+ optional pg_dump of the Neon databases)
   doctor.nix              homelab-doctor
 config/alloy/             the Alloy pipeline (a real .alloy file, two tokens filled in by Nix)
-hosts/homelab/            example host: this is where YOUR values go
+hosts/homelab/            shared host config (YOUR values) + hardware-configuration.nix (VM/metal) or incus.nix (container)
 secrets/                  homelab.example.yaml (template) and homelab.yaml (sops-encrypted)
 scripts/                  `init` and `neon-bootstrap` (packaged as flake apps)
 tests/invariants.nix      security properties, checked at `nix flake check`

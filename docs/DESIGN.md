@@ -608,6 +608,35 @@ with its own attack surface rather than part of "the same services".
   profile to the units I wrote. I deliberately did not layer extra `serviceConfig` onto upstream units without being
   able to run them: an over-tight sandbox is an outage, and I could not test one.
 
+### D19. Target: Incus/LXC system containers
+
+*Context.* You may run this in an Incus (or LXD / Proxmox LXC) system container rather than on a machine.
+
+*Decision.* One shared host configuration, two thin target files. `flake.nix` composes `hosts/homelab` with either
+`hardware-configuration.nix` (`homelab`) or `incus.nix` (`homelab-incus`), and `tests/invariants.nix` runs against **both**, so
+the security properties hold for the container variant as well. The container file contains only what a container actually
+changes: the nixpkgs LXC module, tmpfs secrets, and the reverse-path filter (reasons in OPERATIONS.md §9).
+
+*Why a second output rather than "just add this to the host".* The same file cannot be both: a machine needs a bootloader and
+`fileSystems`, a container must have neither (`boot.isContainer`), and the LXC module is what keeps the config across restarts
+by repointing `/sbin/init`. Selecting the target in the flake keeps the shared part free of conditionals.
+
+*What does not carry over unchanged.*
+* Everything the NixOS config *cannot* grant itself: nesting, the TUN device and the host's netfilter live in Incus, so they are
+  documented as prerequisites rather than hidden. Userspace Tailscale is not an option: it creates no `tailscale0`, so the whole firewall
+  model of D4 would match nothing.
+* **Isolation is now layered differently.** The firewall still decides tailnet-only access, now inside the container's own
+  namespace; Incus's bridge adds a layer in front (NAT by default). On the other hand, the container shares the host kernel, so
+  it is a weaker boundary than a VM, and the unprivileged user-namespace mapping is what stands between a root-in-container
+  compromise and the host. For anything you publish to the internet (D15), prefer a VM or a separate container.
+* Host-level metrics describe the container's view (lxcfs), and the in-container restic repository is only as durable as the
+  container (mount storage).
+
+*Verification.* Evaluated and invariant-checked; the values I inspected: `boot.isContainer = true`, no bootloader, no
+`fileSystems`, `sops.useTmpfs = true`, admin ports on `tailscale0` only, SSH the only globally open port, no warnings. **Not run**:
+I had no Incus host, so nesting, TUN, netfilter and lxcfs behaviour are from the documentation and module source, not from
+a running container. Treat the first start as the test (`incus exec homelab -- homelab-doctor`).
+
 ---
 
 ## 6. The ledger: what got better, what got worse

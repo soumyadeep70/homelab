@@ -57,8 +57,18 @@
         };
       };
 
-      # Add more machines here (one `hosts/<name>` directory each).
-      nixosConfigurations.homelab = mkHost [ ./hosts/homelab ];
+      nixosConfigurations = {
+        # bare metal / full VM
+        homelab = mkHost [
+          ./hosts/homelab
+          ./hosts/homelab/hardware-configuration.nix
+        ];
+        # an Incus / LXC system container (see docs/OPERATIONS.md, "Running in an Incus container")
+        homelab-incus = mkHost [
+          ./hosts/homelab
+          ./hosts/homelab/incus.nix
+        ];
+      };
 
       packages = forAllSystems (pkgs: {
         # `nix profile install .#dev-tools` puts every tool on PATH (used by .devcontainer).
@@ -92,6 +102,10 @@
         invariants = import ./tests/invariants.nix {
           inherit pkgs;
           nixos = self.nixosConfigurations.homelab;
+        };
+        invariants-incus = import ./tests/invariants.nix {
+          inherit pkgs;
+          nixos = self.nixosConfigurations.homelab-incus;
         };
         # Building the packages runs shellcheck on the scripts (writeShellApplication).
         inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) init neon-bootstrap;
