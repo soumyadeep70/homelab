@@ -66,6 +66,9 @@
       intel-compute-runtime-legacy1
     ];
   };
+  nixpkgs.config.permittedInsecurePackages = [
+    "intel-media-sdk-23.2.2"
+  ];
 
   # Values come from `nix run .#neon-bootstrap`. Hostnames are identifiers; passwords are in sops.
   homelab.forgejo = {
