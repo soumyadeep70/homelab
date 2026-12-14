@@ -15,8 +15,12 @@ let
   b = cfg.backup;
   systemctl = "${config.systemd.package}/bin/systemctl";
 
-  paths = lib.unique (lib.concatMap (s: s.backup.paths) (lib.attrValues cfg.services) ++ b.extraPaths);
-  excludes = lib.unique (lib.concatMap (s: s.backup.exclude) (lib.attrValues cfg.services) ++ b.extraExclude);
+  paths = lib.unique (
+    lib.concatMap (s: s.backup.paths) (lib.attrValues cfg.services) ++ b.extraPaths
+  );
+  excludes = lib.unique (
+    lib.concatMap (s: s.backup.exclude) (lib.attrValues cfg.services) ++ b.extraExclude
+  );
   dbs = lib.filterAttrs (_: s: s.database != null) cfg.services;
 
   common = {

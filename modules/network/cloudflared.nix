@@ -1,8 +1,5 @@
 # OPTIONAL public plane: Cloudflare Tunnel. Nothing in this flake needs it; every app is private.
 #
-# Compose version: a container on a separate `public` docker network with no route to `admin`.
-# Native version : a hardened systemd unit. The tunnel only ever dials OUT; no port is opened.
-#
 # Read docs/DESIGN.md ("The public plane") before publishing anything: with one shared network namespace
 # the docker-network isolation between planes no longer exists, and the replacement is different.
 {
@@ -11,13 +8,10 @@
   pkgs,
   ...
 }:
-let
-  cfg = config.homelab;
-in
 {
   options.homelab.public.enable = lib.mkEnableOption "the Cloudflare Tunnel (public plane); routes are managed in the Cloudflare dashboard";
 
-  config = lib.mkIf (cfg.enable && cfg.public.enable) {
+  config = lib.mkIf (config.homelab.enable && config.homelab.public.enable) {
     sops.secrets."cloudflare/tunnel-token" = { };
     sops.templates."cloudflared.env" = {
       content = ''
@@ -32,7 +26,7 @@ in
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
       serviceConfig = {
-        ExecStart = "${lib.getExe pkgs.cloudflared} tunnel --no-autoupdate --metrics 127.0.0.1:${toString cfg.ports.cloudflared} run";
+        ExecStart = "${lib.getExe pkgs.cloudflared} tunnel --no-autoupdate --metrics 127.0.0.1:${toString config.homelab.ports.cloudflared} run";
         EnvironmentFile = config.sops.templates."cloudflared.env".path;
         Restart = "on-failure";
         RestartSec = "5s";

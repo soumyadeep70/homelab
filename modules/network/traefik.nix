@@ -9,12 +9,8 @@
   ...
 }:
 let
-  cfg = config.homelab;
-  tcfg = config.services.traefik;
-  p = cfg.ports;
-
-  fqdn = sub: "${sub}.${cfg.domain.admin}";
-  routed = lib.filterAttrs (_: s: s.route != null) cfg.services;
+  fqdn = sub: "${sub}.${config.homelab.domain.admin}";
+  routed = lib.filterAttrs (_: s: s.route != null) config.homelab.services;
 
   mkRouter = name: s: {
     rule = "Host(`${fqdn s.route.subdomain}`)";
@@ -27,7 +23,7 @@ let
   };
 in
 {
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf config.homelab.enable {
     sops.secrets."cloudflare/dns-api-token" = { };
 
     # Rendered at activation into /run/secrets/rendered; read by systemd (root) as an EnvironmentFile.
@@ -56,34 +52,34 @@ in
 
         entryPoints = {
           web = {
-            address = ":${toString p.http}";
+            address = ":${toString config.homelab.ports.http}";
             http.redirections.entryPoint = {
               to = "websecure";
               scheme = "https";
             };
           };
           websecure = {
-            address = ":${toString p.https}";
+            address = ":${toString config.homelab.ports.https}";
             http.tls = {
               certResolver = "le";
               domains = [
                 {
-                  main = cfg.domain.admin;
-                  sans = [ "*.${cfg.domain.admin}" ];
+                  main = config.homelab.domain.admin;
+                  sans = [ "*.${config.homelab.domain.admin}" ];
                 }
               ];
             };
           };
           # API, ping and metrics live here, on loopback. Alloy scrapes it; nothing else needs it.
-          traefik.address = "127.0.0.1:${toString p.traefikInternal}";
+          traefik.address = "127.0.0.1:${toString config.homelab.ports.traefikInternal}";
         };
 
         certificatesResolvers.le.acme = {
-          email = cfg.acme.email;
-          storage = "${tcfg.dataDir}/acme.json";
+          email = config.homelab.acme.email;
+          storage = "${config.services.traefik.dataDir}/acme.json";
           dnsChallenge.provider = "cloudflare";
         }
-        // lib.optionalAttrs cfg.acme.useStaging {
+        // lib.optionalAttrs config.homelab.acme.useStaging {
           caServer = "https://acme-staging-v02.api.letsencrypt.org/directory";
         };
 
@@ -91,7 +87,7 @@ in
       };
 
       dynamicConfigOptions.http = {
-        middlewares.ts-only.ipAllowList.sourceRange = cfg.tailnetCidrs; # defence in depth behind the firewall
+        middlewares.ts-only.ipAllowList.sourceRange = config.homelab.tailnetCidrs; # defence in depth behind the firewall
         routers = lib.mapAttrs mkRouter routed // {
           traefik-ui = {
             rule = "Host(`${fqdn "traefik"}`)";
@@ -106,7 +102,7 @@ in
 
     homelab.services.traefik = {
       units = [ "traefik" ];
-      backup.paths = [ tcfg.dataDir ]; # acme.json: avoids re-issuing the wildcard after a restore
+      backup.paths = [ config.services.traefik.dataDir ]; # acme.json: avoids re-issuing the wildcard after a restore
     };
   };
 }

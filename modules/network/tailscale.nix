@@ -1,13 +1,9 @@
 # Tailscale: the only way into the admin plane.
-#
-# Compose version: a Tailscale container whose network namespace Traefik and AdGuard shared.
-# Native version : tailscaled on the host + a firewall that opens admin ports on `tailscale0` only
-#                  (see firewall.nix). The host itself is the tailnet node, so there is no second
-#                  "homelab-*" container node next to the host's own.
-{ config, lib, ... }:
-let
-  cfg = config.homelab;
-in
+{
+  config,
+  lib,
+  ...
+}:
 {
   options.homelab.tailscale = {
     hostname = lib.mkOption {
@@ -26,18 +22,18 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf config.homelab.enable {
     sops.secrets."tailscale/auth-key" = { };
 
     services.tailscale = {
       enable = true;
-      # Reusable key tagged tag:homelab. It is only consumed while the node is logged out; once
-      # /var/lib/tailscale holds state it is ignored (same behaviour as the container).
+      # Reusable key tagged tag:homelab. It is only consumed while the node is logged out;
+      # once /var/lib/tailscale holds state it is ignored.
       authKeyFile = config.sops.secrets."tailscale/auth-key".path;
-      openFirewall = cfg.tailscale.openFirewall;
+      openFirewall = config.homelab.tailscale.openFirewall;
       useRoutingFeatures = "none";
       extraUpFlags = [
-        "--hostname=${cfg.tailscale.hostname}"
+        "--hostname=${config.homelab.tailscale.hostname}"
         "--accept-dns=false" # == TS_ACCEPT_DNS=false: never touch the host's resolver
       ];
     };

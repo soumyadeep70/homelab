@@ -1,13 +1,10 @@
 # AdGuard Home: DNS + ad blocking for the tailnet.
-#
-# Compose version: shared the Tailscale container's netns; the setup wizard had to be told "port 3000".
-# Native version : DNS on :53 (opened on tailscale0 only), web UI on loopback behind Traefik. The
-#                  declarative settings skip the wizard entirely, so there is no port to remember.
-{ config, lib, ... }:
-let
-  cfg = config.homelab;
-  a = cfg.adguard;
-in
+# DNS on :53 (opened on tailscale0 only), web UI on loopback behind Traefik.
+{
+  config,
+  lib,
+  ...
+}:
 {
   options.homelab.adguard = {
     enable = lib.mkEnableOption "AdGuard Home on the tailnet";
@@ -30,26 +27,26 @@ in
     };
   };
 
-  config = lib.mkIf (cfg.enable && a.enable) {
+  config = lib.mkIf (config.homelab.enable && config.homelab.adguard.enable) {
     services.adguardhome = {
       enable = true;
       host = "127.0.0.1";
-      port = cfg.ports.adguardUi;
+      port = config.homelab.ports.adguardUi;
       openFirewall = false;
       mutableSettings = true;
       settings.dns = {
         bind_hosts = [ "0.0.0.0" ]; # reachable only via tailscale0, see firewall.nix
-        port = cfg.ports.dns;
-        upstream_dns = a.upstreamDns;
-        bootstrap_dns = a.bootstrapDns;
+        port = config.homelab.ports.dns;
+        upstream_dns = config.homelab.adguard.upstreamDns;
+        bootstrap_dns = config.homelab.adguard.bootstrapDns;
       };
     };
 
     homelab.services.adguard = {
       units = [ "adguardhome" ];
       route = {
-        inherit (a) subdomain;
-        port = cfg.ports.adguardUi;
+        inherit (config.homelab.adguard) subdomain;
+        port = config.homelab.ports.adguardUi;
       };
       # DynamicUser + StateDirectory: the real directory is under /var/lib/private.
       backup.paths = [ "/var/lib/private/AdGuardHome" ];

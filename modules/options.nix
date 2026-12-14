@@ -4,32 +4,34 @@
 # which systemd units make it up, where its web UI listens, which paths hold state, which
 # database it uses. The generic modules (Traefik, restic, Alloy, doctor) only read the registry,
 # so adding a service never means editing four other files.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  ...
+}:
 let
-  inherit (lib) mkOption mkEnableOption types;
-
   serviceModule =
     { name, ... }:
     {
       options = {
-        units = mkOption {
-          type = types.listOf types.str;
+        units = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
           default = [ name ];
           description = "systemd units (without `.service`) that make up the service. Monitored by Alloy and checked by the doctor.";
         };
 
-        route = mkOption {
+        route = lib.mkOption {
           default = null;
           description = "Web UI route on the admin plane: `https://<subdomain>.<homelab.domain.admin>`. `null` means no route.";
-          type = types.nullOr (
-            types.submodule {
+          type = lib.types.nullOr (
+            lib.types.submodule {
               options = {
-                subdomain = mkOption {
-                  type = types.str;
+                subdomain = lib.mkOption {
+                  type = lib.types.str;
                   example = "git";
                 };
-                port = mkOption {
-                  type = types.port;
+                port = lib.mkOption {
+                  type = lib.types.port;
                   description = "Loopback port the service listens on.";
                 };
               };
@@ -38,33 +40,33 @@ let
         };
 
         backup = {
-          paths = mkOption {
-            type = types.listOf types.str;
+          paths = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
             default = [ ];
             description = "Absolute paths holding state that restic must back up. Services using `DynamicUser` keep state under /var/lib/private/.";
           };
-          exclude = mkOption {
-            type = types.listOf types.str;
+          exclude = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
             default = [ ];
             description = "restic exclude patterns.";
           };
         };
 
-        database = mkOption {
+        database = lib.mkOption {
           default = null;
           description = "Remote (Neon) Postgres database used by the service. Drives the doctor's connectivity check and the optional logical dumps.";
-          type = types.nullOr (
-            types.submodule {
+          type = lib.types.nullOr (
+            lib.types.submodule {
               options = {
-                host = mkOption { type = types.str; };
-                port = mkOption {
-                  type = types.port;
+                host = lib.mkOption { type = lib.types.str; };
+                port = lib.mkOption {
+                  type = lib.types.port;
                   default = 5432;
                 };
-                name = mkOption { type = types.str; };
-                user = mkOption { type = types.str; };
-                passwordFile = mkOption {
-                  type = types.path;
+                name = lib.mkOption { type = lib.types.str; };
+                user = lib.mkOption { type = lib.types.str; };
+                passwordFile = lib.mkOption {
+                  type = lib.types.path;
                   description = "Runtime path of the file holding the password (a sops-nix secret path, never a store path).";
                 };
               };
@@ -72,17 +74,17 @@ let
           );
         };
 
-        storage = mkOption {
+        storage = lib.mkOption {
           default = null;
           description = "Remote S3-compatible bucket used by the service (Neon object storage). Drives the doctor's reachability check.";
-          type = types.nullOr (
-            types.submodule {
+          type = lib.types.nullOr (
+            lib.types.submodule {
               options = {
-                endpoint = mkOption { type = types.str; };
-                region = mkOption { type = types.str; };
-                bucket = mkOption { type = types.str; };
-                accessKeyIdFile = mkOption { type = types.path; };
-                secretAccessKeyFile = mkOption { type = types.path; };
+                endpoint = lib.mkOption { type = lib.types.str; };
+                region = lib.mkOption { type = lib.types.str; };
+                bucket = lib.mkOption { type = lib.types.str; };
+                accessKeyIdFile = lib.mkOption { type = lib.types.path; };
+                secretAccessKeyFile = lib.mkOption { type = lib.types.path; };
               };
             }
           );
@@ -92,11 +94,11 @@ let
 in
 {
   options.homelab = {
-    enable = mkEnableOption "the homelab stack (admin plane, apps, observability, backups)";
+    enable = lib.mkEnableOption "the homelab stack (admin plane, apps, observability, backups)";
 
     domain = {
-      admin = mkOption {
-        type = types.str;
+      admin = lib.mkOption {
+        type = lib.types.str;
         example = "lab.example.com";
         description = ''
           Domain of the admin plane. `*.<admin>` resolves to this host's tailnet IP (DNS only) and is
@@ -104,28 +106,28 @@ in
           overlaps names you publish.
         '';
       };
-      cloudflareZone = mkOption {
-        type = types.str;
+      cloudflareZone = lib.mkOption {
+        type = lib.types.str;
         example = "example.com";
         description = "Name of the Cloudflare zone that contains `domain.admin`.";
       };
     };
 
     acme = {
-      email = mkOption {
-        type = types.str;
+      email = lib.mkOption {
+        type = lib.types.str;
         example = "you@example.com";
         description = "Contact address for Let's Encrypt.";
       };
-      useStaging = mkOption {
-        type = types.bool;
+      useStaging = lib.mkOption {
+        type = lib.types.bool;
         default = false;
         description = "Use the Let's Encrypt staging CA. Turn on while testing to stay clear of rate limits.";
       };
     };
 
-    tailnetCidrs = mkOption {
-      type = types.listOf types.str;
+    tailnetCidrs = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
       default = [
         "100.64.0.0/10"
         "fd7a:115c:a1e0::/48"
@@ -133,7 +135,7 @@ in
       description = "Source ranges the `ts-only` middleware accepts: Tailscale's CGNAT and ULA ranges.";
     };
 
-    ports = mkOption {
+    ports = lib.mkOption {
       description = ''
         Every port this stack uses, in one place. All of them except http/https/dns/forgejoSsh are
         loopback-only. Evaluation fails if two entries collide, which is the price of dropping
@@ -141,27 +143,36 @@ in
         and add your own services' ports to the same table so collisions are caught.
       '';
       default = { };
-      type = types.submodule {
-        freeformType = types.attrsOf types.port; # your own services can register theirs: homelab.ports.myapp = 9000
-        options = lib.mapAttrs (_: default: mkOption { type = types.port; inherit default; }) {
-          http = 80;
-          https = 443;
-          dns = 53;
-          forgejoSsh = 2222;
-          forgejo = 3000;
-          uptimeKuma = 3001;
-          adguardUi = 3002;
-          traefikInternal = 8080;
-          jellyfin = 8096; # fixed by Jellyfin's own network.xml; listed so collisions are caught
-          alloy = 12345;
-          cloudflared = 2000;
-          paperless = 28981;
-        };
+      type = lib.types.submodule {
+        freeformType = lib.types.attrsOf lib.types.port; # your own services can register theirs: homelab.ports.myapp = 9000
+        options =
+          lib.mapAttrs
+            (
+              _: default:
+              lib.mkOption {
+                type = lib.types.port;
+                inherit default;
+              }
+            )
+            {
+              http = 80;
+              https = 443;
+              dns = 53;
+              forgejoSsh = 2222;
+              forgejo = 3000;
+              uptimeKuma = 3001;
+              adguardUi = 3002;
+              traefikInternal = 8080;
+              jellyfin = 8096; # fixed by Jellyfin's own network.xml; listed so collisions are caught
+              alloy = 12345;
+              cloudflared = 2000;
+              paperless = 28981;
+            };
       };
     };
 
-    services = mkOption {
-      type = types.attrsOf (types.submodule serviceModule);
+    services = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule serviceModule);
       default = { };
       description = "Service registry. Filled by the app modules; read by ingress, backup, observability and the doctor.";
     };

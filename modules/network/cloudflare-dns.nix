@@ -1,8 +1,6 @@
 # Keeps `*.<admin domain>  A  <tailnet IP>` (DNS only, never proxied) current in Cloudflare.
-#
-# Compose version: `make dns-admin`, run by hand after every (re)deploy.
-# Native version : a oneshot unit ordered after Tailscale, run at every boot and activation, plus a daily
-#                  timer. A rebuilt host gets a new tailnet IP and fixes the record without being asked.
+# A oneshot unit ordered after Tailscale, run at every boot and activation, plus a daily
+# timer. A rebuilt host gets a new tailnet IP and fixes the record without being asked.
 {
   config,
   lib,
@@ -10,8 +8,6 @@
   ...
 }:
 let
-  cfg = config.homelab;
-
   script = pkgs.writeShellApplication {
     name = "homelab-admin-dns";
     runtimeInputs = [
@@ -20,8 +16,8 @@ let
       config.services.tailscale.package
     ];
     text = ''
-      name='*.${cfg.domain.admin}'
-      zone_name='${cfg.domain.cloudflareZone}'
+      name='*.${config.homelab.domain.admin}'
+      zone_name='${config.homelab.domain.cloudflareZone}'
       api=https://api.cloudflare.com/client/v4
       token="$(cat "$CREDENTIALS_DIRECTORY/cf-token")"
 
@@ -45,11 +41,11 @@ let
   };
 in
 {
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf config.homelab.enable {
     sops.secrets."cloudflare/dns-api-token" = { };
 
     systemd.services.homelab-admin-dns = {
-      description = "Publish *.${cfg.domain.admin} -> tailnet IP in Cloudflare";
+      description = "Publish *.${config.homelab.domain.admin} -> tailnet IP in Cloudflare";
       wantedBy = [ "multi-user.target" ];
       wants = [
         "network-online.target"

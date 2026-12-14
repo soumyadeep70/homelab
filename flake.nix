@@ -24,7 +24,6 @@
       ];
       forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
-      # One tool list for `nix develop` and for the dev container (`packages.dev-tools`).
       devTools =
         pkgs: with pkgs; [
           sops
@@ -47,7 +46,6 @@
         };
     in
     {
-      # The reusable part: import this in any NixOS configuration and set `homelab.*`.
       nixosModules = {
         default = {
           imports = [
@@ -71,7 +69,6 @@
       };
 
       packages = forAllSystems (pkgs: {
-        # `nix profile install .#dev-tools` puts every tool on PATH (used by .devcontainer).
         dev-tools = pkgs.buildEnv {
           name = "homelab-dev-tools";
           paths = devTools pkgs;

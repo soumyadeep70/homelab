@@ -20,9 +20,9 @@ let
   checks = {
     "firewall is enabled" = fw.enable;
 
-    "admin ports are open on ${ts}" = lib.all (port: lib.elem port fw.interfaces.${ts}.allowedTCPPorts) (
-      lib.filter (x: x != cfg.homelab.ports.dns) adminPorts
-    );
+    "admin ports are open on ${ts}" = lib.all (
+      port: lib.elem port fw.interfaces.${ts}.allowedTCPPorts
+    ) (lib.filter (x: x != cfg.homelab.ports.dns) adminPorts);
 
     "admin ports are NOT open globally" =
       lib.intersectLists adminPorts (fw.allowedTCPPorts ++ fw.allowedUDPPorts) == [ ];
@@ -36,9 +36,11 @@ let
     );
 
     "ts-only allows exactly the tailnet ranges" =
-      traefik.dynamicConfigOptions.http.middlewares.ts-only.ipAllowList.sourceRange == cfg.homelab.tailnetCidrs;
+      traefik.dynamicConfigOptions.http.middlewares.ts-only.ipAllowList.sourceRange
+      == cfg.homelab.tailnetCidrs;
 
-    "traefik's API/metrics entrypoint is loopback-only" = lib.hasPrefix "127.0.0.1:" traefik.staticConfigOptions.entryPoints.traefik.address;
+    "traefik's API/metrics entrypoint is loopback-only" =
+      lib.hasPrefix "127.0.0.1:" traefik.staticConfigOptions.entryPoints.traefik.address;
 
     "every upstream behind Traefik is on loopback" = lib.all (
       svc: lib.hasPrefix "http://127.0.0.1:" (lib.head svc.loadBalancer.servers).url
@@ -48,12 +50,15 @@ let
       lib.all (s: lib.hasPrefix "/run/secrets" s.path) (lib.attrValues cfg.sops.secrets)
       && lib.all (t: lib.hasPrefix "/run/secrets" t.path) (lib.attrValues cfg.sops.templates);
 
-    "forgejo database connection requires TLS" = cfg.services.forgejo.settings.database.SSL_MODE == "require";
+    "forgejo database connection requires TLS" =
+      cfg.services.forgejo.settings.database.SSL_MODE == "require";
 
-    "paperless database connection requires TLS" = cfg.services.paperless.settings.PAPERLESS_DBSSLMODE == "require";
+    "paperless database connection requires TLS" =
+      cfg.services.paperless.settings.PAPERLESS_DBSSLMODE == "require";
 
     "forgejo registration is disabled and sign-in is required" =
-      cfg.services.forgejo.settings.service.DISABLE_REGISTRATION && cfg.services.forgejo.settings.service.REQUIRE_SIGNIN_VIEW;
+      cfg.services.forgejo.settings.service.DISABLE_REGISTRATION
+      && cfg.services.forgejo.settings.service.REQUIRE_SIGNIN_VIEW;
 
     "tailscale state is not backed up (a clone must never share an identity)" =
       !(lib.any (path: lib.hasPrefix "/var/lib/tailscale" path) (
@@ -72,7 +77,9 @@ let
 
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);
 in
-assert lib.assertMsg (failed == [ ]) "invariants violated:\n  - ${lib.concatStringsSep "\n  - " failed}";
+assert lib.assertMsg (
+  failed == [ ]
+) "invariants violated:\n  - ${lib.concatStringsSep "\n  - " failed}";
 pkgs.runCommand "homelab-invariants" { } ''
   echo "${toString (lib.length (lib.attrNames checks))} invariants hold" > $out
 ''

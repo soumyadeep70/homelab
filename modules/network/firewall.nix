@@ -1,36 +1,31 @@
 # The firewall is what makes the admin plane tailnet-only.
-#
-# Compose version: "Tailscale is mandatory by construction": Traefik and AdGuard had no network at all
-#                  outside the Tailscale container's namespace.
-# Native version : the NixOS firewall is default-deny; admin ports are opened on `tailscale0` and nowhere
-#                  else. Because "by construction" can no longer come from namespaces, it is enforced at
-#                  *evaluation* time instead: opening an admin port globally fails the build.
-{ config, lib, ... }:
+# Admin ports are only opened on `tailscale0` not globally.
+{
+  config,
+  lib,
+  ...
+}:
 let
-  cfg = config.homelab;
-  p = cfg.ports;
-  ts = config.services.tailscale.interfaceName;
-
-  forgejoOn = cfg.forgejo.enable;
-  adguardOn = cfg.adguard.enable;
+  forgejoOn = config.homelab.forgejo.enable;
+  adguardOn = config.homelab.adguard.enable;
 
   adminTcp = [
-    p.http
-    p.https
+    config.homelab.ports.http
+    config.homelab.ports.https
   ]
-  ++ lib.optional forgejoOn p.forgejoSsh
-  ++ lib.optional adguardOn p.dns;
-  adminUdp = lib.optional adguardOn p.dns;
+  ++ lib.optional forgejoOn config.homelab.ports.forgejoSsh
+  ++ lib.optional adguardOn config.homelab.ports.dns;
+  adminUdp = lib.optional adguardOn config.homelab.ports.dns;
 
   openEverywhere = lib.intersectLists (adminTcp ++ adminUdp) (
     config.networking.firewall.allowedTCPPorts ++ config.networking.firewall.allowedUDPPorts
   );
 in
 {
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf config.homelab.enable {
     networking.firewall = {
-      enable = lib.mkDefault true; # a plain `false` then reaches the assertion below instead of a bare conflict
-      interfaces.${ts} = {
+      enable = lib.mkDefault true;
+      interfaces.${config.services.tailscale.interfaceName} = {
         allowedTCPPorts = adminTcp;
         allowedUDPPorts = adminUdp;
       };
@@ -45,8 +40,9 @@ in
         assertion = openEverywhere == [ ];
         message = ''
           homelab: admin-plane port(s) ${toString openEverywhere} are open on ALL interfaces
-          (networking.firewall.allowedTCPPorts/allowedUDPPorts). They must only be reachable via ${ts}.
-          Remove them from the global lists; homelab opens them on ${ts} by itself.
+          (networking.firewall.allowedTCPPorts/allowedUDPPorts). They must only be reachable
+          via ${config.services.tailscale.interfaceName}. Remove them from the global lists;
+          homelab opens them on ${config.services.tailscale.interfaceName} by itself.
         '';
       }
     ];

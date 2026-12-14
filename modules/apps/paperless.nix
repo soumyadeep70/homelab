@@ -1,18 +1,9 @@
 # Paperless-ngx (document management): Postgres on Neon, documents on local disk, Redis as a broker.
-#
-# Compose version: container + a Redis container on an internal docker network.
-# Native version : services.paperless runs web, scheduler, consumer and task queue as separate units; the
-#                  module also provisions Redis on a *unix socket* shared by group, so the broker is not
-#                  even on a TCP port, which is stricter than the internal docker network was.
-{ config, lib, ... }:
-let
-  cfg = config.homelab;
-  pl = cfg.paperless;
-  pcfg = config.services.paperless;
-  p = cfg.ports;
-  secret = name: config.sops.secrets.${name}.path;
-  inside = dir: lib.hasPrefix "${pcfg.dataDir}/" dir || dir == pcfg.dataDir;
-in
+{
+  config,
+  lib,
+  ...
+}:
 {
   options.homelab.paperless = {
     enable = lib.mkEnableOption "Paperless-ngx";
@@ -47,7 +38,7 @@ in
     };
   };
 
-  config = lib.mkIf (cfg.enable && pl.enable) {
+  config = lib.mkIf (config.homelab.enable && config.homelab.paperless.enable) {
     sops.secrets."paperless/admin-password".restartUnits = [ "paperless-scheduler.service" ];
     sops.secrets."paperless/db-password" = { }; # consumed through the template below, which restarts the units
 
@@ -67,22 +58,22 @@ in
     services.paperless = {
       enable = true;
       address = "127.0.0.1";
-      port = p.paperless;
-      passwordFile = secret "paperless/admin-password";
+      port = config.homelab.ports.paperless;
+      passwordFile = config.sops.secrets."paperless/admin-password".path;
       environmentFile = config.sops.templates."paperless.env".path;
 
       settings = {
-        PAPERLESS_ADMIN_USER = pl.adminUser;
-        PAPERLESS_URL = "https://${pl.subdomain}.${cfg.domain.admin}";
-        PAPERLESS_OCR_LANGUAGE = pl.ocrLanguage;
+        PAPERLESS_ADMIN_USER = config.homelab.paperless.adminUser;
+        PAPERLESS_URL = "https://${config.homelab.paperless.subdomain}.${config.homelab.domain.admin}";
+        PAPERLESS_OCR_LANGUAGE = config.homelab.paperless.ocrLanguage;
         PAPERLESS_CONSUMER_RECURSIVE = true;
         # Neon Postgres, direct endpoint, TLS required. Documents/media have no S3 backend: local + restic.
         PAPERLESS_DBENGINE = "postgresql";
-        PAPERLESS_DBHOST = pl.database.host;
+        PAPERLESS_DBHOST = config.homelab.paperless.database.host;
         PAPERLESS_DBPORT = 5432;
         PAPERLESS_DBSSLMODE = "require";
-        PAPERLESS_DBNAME = pl.database.name;
-        PAPERLESS_DBUSER = pl.database.user;
+        PAPERLESS_DBNAME = config.homelab.paperless.database.name;
+        PAPERLESS_DBUSER = config.homelab.paperless.database.user;
         # PAPERLESS_TIME_ZONE follows time.timeZone; PAPERLESS_SECRET_KEY is generated into dataDir by the module.
       };
     };
@@ -90,10 +81,12 @@ in
     # The broker only carries a task queue: nothing worth persisting (== `--save "" --appendonly no`).
     services.redis.servers.paperless.save = [ ];
 
-    systemd.services = lib.genAttrs [ "paperless-web" "paperless-scheduler" "paperless-consumer" "paperless-task-queue" ] (_: {
-      wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
-    });
+    systemd.services =
+      lib.genAttrs [ "paperless-web" "paperless-scheduler" "paperless-consumer" "paperless-task-queue" ]
+        (_: {
+          wants = [ "network-online.target" ];
+          after = [ "network-online.target" ];
+        });
 
     homelab.services.paperless = {
       units = [
@@ -104,15 +97,25 @@ in
         "redis-paperless"
       ];
       route = {
-        inherit (pl) subdomain;
-        port = p.paperless;
+        inherit (config.homelab.paperless) subdomain;
+        port = config.homelab.ports.paperless;
       };
       backup.paths = lib.unique (
-        [ pcfg.dataDir ] ++ lib.filter (d: !inside d) [ pcfg.mediaDir pcfg.consumptionDir ]
+        [ config.services.paperless.dataDir ]
+        ++
+          lib.filter
+            (
+              d:
+              !(lib.hasPrefix "${config.services.paperless.dataDir}/" d || d == config.services.paperless.dataDir)
+            )
+            [
+              config.services.paperless.mediaDir
+              config.services.paperless.consumptionDir
+            ]
       );
       database = {
-        inherit (pl.database) host name user;
-        passwordFile = secret "paperless/db-password";
+        inherit (config.homelab.paperless.database) host name user;
+        passwordFile = config.sops.secrets."paperless/db-password".path;
       };
     };
   };

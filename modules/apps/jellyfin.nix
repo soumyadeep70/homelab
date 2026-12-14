@@ -3,12 +3,11 @@
 # Compose version: container with `${MEDIA_DIR}:/media:ro`; GPU access via an untracked compose.override.yml.
 # Native version : services.jellyfin; the library path is just a directory; GPU access is two group
 #                  memberships behind one option.
-{ config, lib, ... }:
-let
-  cfg = config.homelab;
-  j = cfg.jellyfin;
-  jcfg = config.services.jellyfin;
-in
+{
+  config,
+  lib,
+  ...
+}:
 {
   options.homelab.jellyfin = {
     enable = lib.mkEnableOption "Jellyfin";
@@ -31,29 +30,30 @@ in
     };
   };
 
-  config = lib.mkIf (cfg.enable && j.enable) {
+  config = lib.mkIf (config.homelab.enable && config.homelab.jellyfin.enable) {
     services.jellyfin = {
       enable = true;
       openFirewall = false; # Jellyfin binds all interfaces; the default-deny firewall is what hides it
     };
 
-    users.users.jellyfin.extraGroups = lib.mkIf j.hardwareAcceleration [
+    users.users.jellyfin.extraGroups = lib.mkIf config.homelab.jellyfin.hardwareAcceleration [
       "video"
       "render"
     ];
 
-    systemd.services.jellyfin.environment.JELLYFIN_PublishedServerUrl = "https://${j.subdomain}.${cfg.domain.admin}";
+    systemd.services.jellyfin.environment.JELLYFIN_PublishedServerUrl =
+      "https://${config.homelab.jellyfin.subdomain}.${config.homelab.domain.admin}";
 
     # Create the library directory if it is missing; never touch an existing one.
-    systemd.tmpfiles.rules = [ "d ${j.mediaDir} - - - - -" ];
+    systemd.tmpfiles.rules = [ "d ${config.homelab.jellyfin.mediaDir} - - - - -" ];
 
     homelab.services.jellyfin = {
       units = [ "jellyfin" ];
       route = {
-        inherit (j) subdomain;
-        port = cfg.ports.jellyfin;
+        inherit (config.homelab.jellyfin) subdomain;
+        port = config.homelab.ports.jellyfin;
       };
-      backup.paths = [ jcfg.dataDir ]; # the transcode/image cache is in /var/cache and is not backed up
+      backup.paths = [ config.services.jellyfin.dataDir ]; # the transcode/image cache is in /var/cache and is not backed up
     };
   };
 }
