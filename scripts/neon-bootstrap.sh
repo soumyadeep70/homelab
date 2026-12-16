@@ -1,20 +1,18 @@
 # shellcheck shell=bash
-# One Neon project per service; prints the connection details. Safe to re-run.
+# Creates (or reuses) the Neon project that holds Paperless's Postgres database and prints the connection
+# details. Safe to re-run.
 #
 #   NEON_API_KEY=napi_... nix run .#neon-bootstrap
 #
-#   homelab-forgejo    Postgres + object-storage bucket (+ one storage credential)
-#   homelab-paperless  Postgres only (Paperless has no object-storage backend)
+#   homelab-paperless  Postgres only
 #
-# Optional environment: NEON_ORG_ID, NEON_REGION (default aws-ap-southeast-1), FORGEJO_S3_BUCKET (default
-# forgejo), SKIP_S3_CREDENTIAL=1 (do not create a new storage credential; its secret is shown only once).
+# Optional environment: NEON_ORG_ID, NEON_REGION (default aws-ap-southeast-1).
 #
 # Output: stdout = two paste-ready blocks (secrets for sops, endpoints for the host's Nix file);
 # stderr = progress. The API key is read from the environment and written nowhere.
 : "${NEON_API_KEY:?pass your Neon API key: NEON_API_KEY=napi_... nix run .#neon-bootstrap (Neon console > Account settings > API keys)}"
 NEON_ORG_ID="${NEON_ORG_ID:-}"
 NEON_REGION="${NEON_REGION:-aws-ap-southeast-1}"
-BUCKET="${FORGEJO_S3_BUCKET:-forgejo}"
 api=https://console.neon.tech/api/v2
 
 work="$(mktemp -d)"
@@ -74,67 +72,15 @@ db_params() {
 pl_id=$(ensure_project homelab-paperless)
 IFS=$'\t' read -r pl_host pl_role pl_pass pl_db <<<"$(db_params "$pl_id" homelab-paperless)"
 
-# ---------------------------------------------------------------- forgejo: database + bucket
-fj_id=$(ensure_project homelab-forgejo)
-IFS=$'\t' read -r fj_host fj_role fj_pass fj_db <<<"$(db_params "$fj_id" homelab-forgejo)"
-
-resp=$(call GET "/projects/$fj_id/branches")
-branch=$(printf '%s' "$resp" | jq -r '[.branches[] | select(.default == true or .primary == true)][0].id // empty')
-[ -n "$branch" ] || { echo "could not find the default branch of homelab-forgejo" >&2; exit 1; }
-
-st=""
-for i in 1 2 3 4 5 6 7 8 9 10; do
-  if st=$(call GET "/projects/$fj_id/branches/$branch/storage" 2>/dev/null); then break; fi
-  log "object storage not ready yet (attempt $i/10)"; sleep 3; st=""
-done
-[ -n "$st" ] || {
-  echo "Object storage is not available for homelab-forgejo. It exists only in aws-us-east-2, aws-us-east-1, aws-eu-central-1, aws-ap-southeast-1 (NEON_REGION=$NEON_REGION)." >&2
-  exit 1
-}
-s3_endpoint=$(printf '%s' "$st" | jq -r '.s3_endpoint' | sed 's|^https://||; s|/*$||')
-s3_region=$(printf '%s' "$st" | jq -r '.region')
-
-log "ensuring bucket $BUCKET"
-bbody=$(jq -nc --arg n "$BUCKET" '{name:$n, access_level:"private"}')
-if call POST "/projects/$fj_id/branches/$branch/buckets" "$bbody" >/dev/null 2>"$work/err"; then
-  log "bucket created"
-elif grep -q 'HTTP 409' "$work/err"; then
-  log "bucket already exists"
-else
-  cat "$work/err" >&2; exit 1
-fi
-
-s3_key="" s3_secret=""
-if [ "${SKIP_S3_CREDENTIAL:-0}" = 1 ]; then
-  log "SKIP_S3_CREDENTIAL=1: not creating a storage credential (keep the one already in sops)"
-else
-  log "creating storage credential (the secret is shown only once; it is printed below)"
-  cred=$(call POST "/projects/$fj_id/branches/$branch/credentials" '{"scopes":["storage:read","storage:write"],"principal_type":"user"}')
-  s3_key=$(printf '%s' "$cred" | jq -r '.token_id')
-  s3_secret=$(printf '%s' "$cred" | jq -r '.s3_secret_access_key')
-fi
-
 # ---------------------------------------------------------------- output
 cat <<OUT
 
 # ===== 1. secrets: merge into  sops secrets/homelab.yaml  =====
-forgejo:
-  db-password: '$fj_pass'
-OUT
-if [ -n "$s3_key" ]; then
-  cat <<OUT
-  s3-access-key-id: '$s3_key'
-  s3-secret-access-key: '$s3_secret'
-OUT
-fi
-cat <<OUT
 paperless:
   db-password: '$pl_pass'
 
 # ===== 2. endpoints: put into hosts/<name>/default.nix (identifiers, not credentials) =====
-homelab.forgejo.database = { host = "$fj_host"; name = "$fj_db"; user = "$fj_role"; };
-homelab.forgejo.storage  = { endpoint = "$s3_endpoint"; region = "$s3_region"; bucket = "$BUCKET"; };
 homelab.paperless.database = { host = "$pl_host"; name = "$pl_db"; user = "$pl_role"; };
 
-# Next: deploy, then on the host run: sudo homelab-doctor   (checks both databases and the bucket)
+# Next: deploy, then on the host run: sudo homelab-doctor   (checks the database)
 OUT

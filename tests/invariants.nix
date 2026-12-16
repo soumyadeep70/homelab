@@ -14,7 +14,6 @@ let
     cfg.homelab.ports.http
     cfg.homelab.ports.https
   ]
-  ++ lib.optional cfg.homelab.forgejo.enable cfg.homelab.ports.forgejoSsh
   ++ lib.optional cfg.homelab.adguard.enable cfg.homelab.ports.dns;
 
   checks = {
@@ -50,15 +49,8 @@ let
       lib.all (s: lib.hasPrefix "/run/secrets" s.path) (lib.attrValues cfg.sops.secrets)
       && lib.all (t: lib.hasPrefix "/run/secrets" t.path) (lib.attrValues cfg.sops.templates);
 
-    "forgejo database connection requires TLS" =
-      cfg.services.forgejo.settings.database.SSL_MODE == "require";
-
     "paperless database connection requires TLS" =
       cfg.services.paperless.settings.PAPERLESS_DBSSLMODE == "require";
-
-    "forgejo registration is disabled and sign-in is required" =
-      cfg.services.forgejo.settings.service.DISABLE_REGISTRATION
-      && cfg.services.forgejo.settings.service.REQUIRE_SIGNIN_VIEW;
 
     "tailscale state is not backed up (a clone must never share an identity)" =
       !(lib.any (path: lib.hasPrefix "/var/lib/tailscale" path) (

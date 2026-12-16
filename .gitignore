@@ -5,3 +5,4 @@ result-*
 # plaintext secrets must never be committed; only the sops-encrypted secrets/homelab.yaml
 secrets/*.dec.yaml
 secrets/*.plain.yaml
+.pre-commit-config.yaml

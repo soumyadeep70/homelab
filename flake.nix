@@ -1,5 +1,5 @@
 {
-  description = "Homelab on NixOS: Forgejo, Paperless-ngx, Jellyfin, Uptime Kuma, AdGuard, Traefik and Tailscale as native systemd services";
+  description = "Homelab on NixOS: Paperless-ngx, Jellyfin, Uptime Kuma, AdGuard, Traefik and Tailscale as native systemd services";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

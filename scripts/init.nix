@@ -44,8 +44,6 @@ writeShellApplication {
     rand() { openssl rand -hex "$1"; }
     tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
     sed \
-      -e "s|FORGEJO_SECRET_KEY_GENERATED|$(rand 32)|" \
-      -e "s|FORGEJO_ADMIN_PASSWORD_GENERATED|$(rand 16)|" \
       -e "s|PAPERLESS_ADMIN_PASSWORD_GENERATED|$(rand 16)|" \
       -e "s|RESTIC_PASSWORD_GENERATED|$(rand 16)|" \
       secrets/homelab.example.yaml > "$tmp"
@@ -53,7 +51,7 @@ writeShellApplication {
     cp "$tmp" "$out"
     sops --encrypt --in-place "$out"
     echo
-    echo "wrote $out (generated: forgejo secret-key + admin password, paperless admin password, restic password)"
+    echo "wrote $out (generated: paperless admin password, restic password)"
     echo "next:  sops $out        # replace every REPLACE_ME (Tailscale, Cloudflare, Grafana Cloud, Neon)"
     echo "       nix run .#neon-bootstrap    # creates the Neon projects and prints the Neon values"
     echo "!! also keep the generated restic password outside this machine: lose it and the backups are unreadable."

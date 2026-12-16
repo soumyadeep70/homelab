@@ -28,7 +28,7 @@ let
               options = {
                 subdomain = lib.mkOption {
                   type = lib.types.str;
-                  example = "git";
+                  example = "docs";
                 };
                 port = lib.mkOption {
                   type = lib.types.port;
@@ -137,7 +137,7 @@ in
 
     ports = lib.mkOption {
       description = ''
-        Every port this stack uses, in one place. All of them except http/https/dns/forgejoSsh are
+        Every port this stack uses, in one place. All of them except http/https/dns are
         loopback-only. Evaluation fails if two entries collide, which is the price of dropping
         per-container network namespaces. Override single entries freely (the others keep their defaults)
         and add your own services' ports to the same table so collisions are caught.
@@ -158,8 +158,6 @@ in
               http = 80;
               https = 443;
               dns = 53;
-              forgejoSsh = 2222;
-              forgejo = 3000;
               uptimeKuma = 3001;
               adguardUi = 3002;
               traefikInternal = 8080;

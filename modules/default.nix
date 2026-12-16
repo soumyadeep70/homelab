@@ -9,7 +9,6 @@
     ./network/adguard.nix
     ./network/cloudflare-dns.nix
     ./network/cloudflared.nix
-    ./apps/forgejo.nix
     ./apps/paperless.nix
     ./apps/jellyfin.nix
     ./apps/uptime-kuma.nix

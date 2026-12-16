@@ -6,14 +6,12 @@
   ...
 }:
 let
-  forgejoOn = config.homelab.forgejo.enable;
   adguardOn = config.homelab.adguard.enable;
 
   adminTcp = [
     config.homelab.ports.http
     config.homelab.ports.https
   ]
-  ++ lib.optional forgejoOn config.homelab.ports.forgejoSsh
   ++ lib.optional adguardOn config.homelab.ports.dns;
   adminUdp = lib.optional adguardOn config.homelab.ports.dns;
 

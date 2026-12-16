@@ -34,16 +34,17 @@ that fails the build if someone weakens them.
    `tailscale0` only, and it is *enforced at evaluation time*: opening an admin port globally fails the build.
 2. **A service registry replaces labels and hand-written lists** (D3). Each app declares its units, route,
    state paths and database once; Traefik, restic, Alloy and the doctor are generated from that.
-3. **Use the upstream NixOS modules, don't hand-roll units** (D1, D8, D9). Forgejo, Paperless, Traefik,
-   Alloy, restic and friends come with maintained hardening and migration logic. Where I deviate (SSL mode,
-   secrets, admin bootstrap) I do it through their documented extension points.
+3. **Use the upstream NixOS modules, don't hand-roll units** (D1, D9). Paperless, Traefik,
+   Alloy, restic and friends come with maintained hardening and migration logic. Where I deviate (database
+   settings, secrets) I do it through their documented extension points.
 
 ---
 
 ## 2. What the compose repo is (my reading)
 
 I read every file (compose stacks, Traefik and Alloy config, all the scripts, CI, Ansible, both docs).
-This is the model I translated, stated so you can check I understood it.
+This is the model I translated, stated so you can check I understood it. It describes the *original
+compose repo*, which also ran Forgejo; Forgejo is **not** part of this flake, so those parts are history.
 
 **Two planes, one rule.** *Admin plane* (`core`, `apps`): everything with a login or private data. Reachable
 only through Tailscale. *Public plane* (`public`): optional, only `cloudflared`, reachable only through a
@@ -96,7 +97,7 @@ Things in the original that are *properties* (must survive) versus *mechanisms* 
    would satisfy "native systemd" on paper and miss the point. The compose repo's value is its *guarantees*;
    NixOS offers stronger tools for most of them (evaluation-time assertions, atomic rollback, per-service
    users), so I used those.
-2. **Upstream modules first.** `services.forgejo`, `services.paperless`, `services.traefik`,
+2. **Upstream modules first.** `services.paperless`, `services.traefik`,
    `services.alloy`, `services.restic`, `services.adguardhome`, `services.jellyfin`, `services.uptime-kuma`
    and `services.tailscale` all exist, are tested by the NixOS project, and ship sandboxing. I wrote hand-made
    units only where nothing upstream fits: the Cloudflare DNS updater, the Cloudflare Tunnel (token mode)
@@ -117,37 +118,37 @@ Things in the original that are *properties* (must survive) versus *mechanisms* 
 
 ```
                          ┌────────────────────────── one NixOS host ───────────────────────────┐
- your devices            │                                                                      │
- (Tailscale app)         │   firewall: default DENY                                             │
-   │  WireGuard          │     tailscale0 : TCP 80 443 2222(forgejo ssh)   TCP+UDP 53(dns)      │
-   └────────────────────▶│     everything else: only sshd :22 (your choice, in the host file)   │
-                         │                                                                      │
-                         │   :443 ┌────────┐  ts-only (100.64.0.0/10, fd7a:115c:a1e0::/48)      │
-                         │  ────▶ │traefik │──▶ 127.0.0.1:3000   forgejo        git.<admin>      │
-                         │        │        │──▶ 127.0.0.1:28981 paperless      docs.<admin>     │
-                         │        └────────┘──▶ 127.0.0.1:8096   jellyfin       media.<admin>    │
-                         │   wildcard cert via                ──▶ 127.0.0.1:3001   uptime-kuma    │
-                         │   Cloudflare DNS-01                ──▶ 127.0.0.1:3002   adguard UI     │
-                         │                                                                      │
-                         │   :53  adguardhome (DNS for the tailnet)                             │
-                         │   :2222 forgejo built-in SSH server (git over SSH, tailnet only)      │
-                         │                                                                      │
-                         │   alloy ──▶ Grafana Cloud       restic ──▶ repo (disk / NAS / S3)    │
-                         │   homelab-admin-dns ──▶ Cloudflare: *.<admin> A <tailnet IP>          │
+ your devices            │                                                                     │
+ (Tailscale app)         │   firewall: default DENY                                            │
+   │  WireGuard          │     tailscale0 : TCP 80 443   TCP+UDP 53(dns)                       │
+   └────────────────────▶│     everything else: only sshd :22 (your choice, in the host file)  │
+                         │                                                                     │
+                         │   :443 ┌────────┐  ts-only (100.64.0.0/10, fd7a:115c:a1e0::/48)     │
+                         │  ────▶ │traefik │──▶ 127.0.0.1:28981 paperless   docs.<admin>       │
+                         │        │        │──▶ 127.0.0.1:8096   jellyfin    media.<admin>     │
+                         │        └────────┘──▶ 127.0.0.1:3001   uptime-kuma status.<admin>    │
+                         │   wildcard cert via     ──▶ 127.0.0.1:3002   adguard UI dns.<admin>  │
+                         │   Cloudflare DNS-01                                                 │
+                         │                                                                     │
+                         │   :53  adguardhome (DNS for the tailnet)                            │
+                         │                                                                     │
+                         │   alloy ──▶ Grafana Cloud       restic ──▶ repo (disk / NAS / S3)   │
+                         │   homelab-admin-dns ──▶ Cloudflare: *.<admin> A <tailnet IP>        │
+                         │                                                                     │
                          └──────────────────────────┬───────────────────────────────────────────┘
                                                     │ TLS, outbound only
-                                   Neon (Postgres ×2, S3 bucket ×1)   Cloudflare Tunnel (optional)
+                                   Neon (Postgres ×1)   Cloudflare Tunnel (optional)
 ```
 
-Request path for `https://git.lab.example.com` from a laptop on the tailnet:
+Request path for `https://docs.lab.example.com` from a laptop on the tailnet:
 
 1. DNS: `*.lab.example.com` → the host's `100.x` tailnet IP (a DNS-only record kept current by
    `homelab-admin-dns`). The record is public but points at a non-routable address.
 2. The packet travels over WireGuard and arrives on `tailscale0`; the firewall accepts TCP/443 on that
    interface only.
 3. Traefik terminates TLS with the wildcard certificate, checks the source against `ts-only`, matches the
-   `Host()` rule generated from the registry, and proxies to `127.0.0.1:3000`.
-4. Forgejo (bound to loopback) talks to Neon over TLS for its database and bucket.
+   `Host()` rule generated from the registry, and proxies to `127.0.0.1:28981`.
+4. Paperless (bound to loopback) talks to Neon over TLS for its database.
 
 Anything that is not on the tailnet either never reaches the host (no route to `100.x`) or is dropped by the
 firewall. There are **two independent controls** (firewall, then `ts-only`), the same count as in compose
@@ -159,18 +160,18 @@ firewall. There are **two independent controls** (firewall, then `ts-only`), the
 
 Each record: **context**, **decision**, **why**, **cost**, **alternatives I rejected**.
 
+Decision numbers are stable identifiers that other records refer to. D6 and D8 described Forgejo (git over SSH, its
+Neon database and bucket, its secrets) and were removed together with the service, so those numbers are unused.
+
 ### D1. Base: `nixos-26.05` (stable), via a flake
 
-*Context.* Several upstream pins in the compose repo are deliberate. The README pins Forgejo to the 15.x
-**LTS** and tells Renovate not to jump majors.
+*Context.* Several upstream pins in the compose repo are deliberate (it also pinned Forgejo to its LTS line;
+Forgejo is not part of this flake).
 
-*Decision.* Track `github:NixOS/nixpkgs/nixos-26.05`. The Forgejo module's default package in that release is
-`forgejo-lts`, and at the locked revision it resolves to 15.0.12, which is exactly the compose repo's pin
-reached by default instead of by a Renovate rule.
+*Decision.* Track `github:NixOS/nixpkgs/nixos-26.05`; `flake.lock` pins the exact revision.
 
 | Component | Compose | Here (locked nixpkgs, 2026-12-05) |
 |---|---|---|
-| Forgejo | `:15` (LTS) | 15.0.12 (`forgejo-lts`) |
 | Paperless-ngx | `:latest` | 2.20.15 |
 | Traefik | `v3` | 3.7.16 |
 | Uptime Kuma | `:1` | **2.5.13 (major version jump, see D11)** |
@@ -241,25 +242,25 @@ no network. The public plane lived on a separate docker network with no route to
 *What native NixOS can and cannot do.* All native services share the host's network namespace. A
 namespace-per-service design *is* possible with systemd (`PrivateNetwork=`, `NetworkNamespacePath=`) or with
 `nixos-containers`, but each service would then need veth plumbing, per-service routes and NAT, which is the
-complexity of Docker networking rebuilt by hand, for five services that are all on the same trust level
-(the admin plane never separated them from each other either: Forgejo, Paperless, Jellyfin and Kuma shared
+complexity of Docker networking rebuilt by hand, for four services that are all on the same trust level
+(the admin plane never separated them from each other either: Paperless, Jellyfin and Kuma shared
 the one `admin` network).
 
 *Decision.* Re-establish the *property* ("only reachable from the tailnet") with three layers:
 
 1. **Default-deny firewall, ports opened on `tailscale0` only** (`modules/network/firewall.nix`):
-   TCP 80/443, Forgejo's SSH port, and TCP+UDP 53 for AdGuard. The only thing open globally is whatever the
+   TCP 80/443 and TCP+UDP 53 for AdGuard. The only thing open globally is whatever the
    host file opens (sshd, by default).
-2. **Loopback binds.** Everything Traefik proxies to listens on `127.0.0.1` (Forgejo, Paperless, Kuma, AdGuard
-   UI, Alloy, Traefik's own API/metrics entrypoint, cloudflared metrics). Only Traefik, AdGuard's DNS and
-   Forgejo's SSH listener face the network, and those are the three firewall holes.
+2. **Loopback binds.** Everything Traefik proxies to listens on `127.0.0.1` (Paperless, Kuma, AdGuard
+   UI, Alloy, Traefik's own API/metrics entrypoint, cloudflared metrics). Only Traefik and AdGuard's DNS
+   face the network, and those are the firewall holes.
 3. **`ts-only`** (`ipAllowList` on 100.64.0.0/10 and fd7a:115c:a1e0::/48) on every router: unchanged from
    compose, kept as defence in depth.
 
 *And the part that replaces "by construction": evaluation-time enforcement.* Compose's CI checked "exactly
 one published port". The equivalent here:
 
-* A module assertion fails the build if any admin port (80, 443, DNS, Forgejo SSH) appears in the *global*
+* A module assertion fails the build if any admin port (80, 443, DNS) appears in the *global*
   `networking.firewall.allowedTCPPorts/allowedUDPPorts`, and another if the firewall is disabled.
 * `tests/invariants.nix` (run by `nix flake check`) asserts that every router carries `ts-only` and is TLS-only,
   every upstream is loopback, Traefik's API entrypoint is loopback, no secret path is in the store, and
@@ -272,7 +273,7 @@ Each produced a readable error. See section 7.
 
 *What is genuinely weaker.* The firewall is now a single point of failure for the "tailnet only" property. In compose,
 removing a firewall changed nothing because nothing was published. Here, a service that binds `0.0.0.0` (Traefik,
-AdGuard, Jellyfin, Forgejo's SSH server) is protected only by the firewall rules. That is why the firewall is
+AdGuard, Jellyfin) is protected only by the firewall rules. That is why the firewall is
 asserted, why admin ports cannot be opened globally by accident, and why `homelab-doctor` lists every
 non-loopback listener so you can eyeball it. Jellyfin is the notable case: it binds all interfaces and
 has no option to change that from Nix. The default-deny firewall is what hides it (see D11).
@@ -315,31 +316,6 @@ rather than *how it runs*.
 * **Keeping the Docker provider with Podman/Docker for just Traefik**: reintroduces a container runtime to
   discover things that are known at build time.
 
-### D6. Git over SSH: Forgejo's built-in server on its own port
-
-*Context.* In compose, `tailnet-IP:22` reached Forgejo through Traefik's TCP entrypoint, deliberately separate
-from the host's own sshd (which "stays on the host's LAN address").
-
-*Problem.* Natively, Traefik and the host's sshd would both want port 22 on the same host.
-
-*Decision.* Forgejo's **built-in SSH server** (`START_SSH_SERVER`) on port 2222, opened on `tailscale0` only.
-Clone URLs advertise it (`SSH_PORT = 2222`): `ssh://git@git.lab.example.com:2222/<user>/<repo>.git`.
-
-*Why.* It keeps the two SSH worlds separate, as in compose: the built-in server speaks only git protocol
-(it is not a shell), and the host's sshd is untouched, so a mistake in one does not affect the other.
-It needs no Traefik TCP routing and no `ts-only-tcp` middleware (the firewall rule is the control).
-
-*Cost.* A non-standard port in clone URLs. The only way around it is to give up the separation.
-
-*Rejected.*
-* **Host sshd with the `forgejo` user** (the other officially documented NixOS pattern; port 22, standard URLs).
-  It exposes the host sshd to the tailnet and ties git access to host SSH configuration. If you prefer standard
-  URLs, this is the right alternative: set `START_SSH_SERVER = false` and open sshd on `tailscale0`.
-* **Traefik TCP on 22 with sshd moved**: moving the host's sshd off 22 to make room for a proxy is a
-  lockout hazard.
-* **nftables redirect 22→2222 on `tailscale0`** for standard URLs: workable, but shadows the host sshd on the
-  tailnet. Left as an exercise by design.
-
 ### D7. Secrets: sops-nix, age key file, and where each value lives
 
 *Decision.* sops-nix. Secrets decrypt at activation into `/run/secrets` (tmpfs), root-owned `0400`,
@@ -347,8 +323,8 @@ and are consumed in one of three ways, chosen per consumer:
 
 | Consumer wants | Mechanism | Example |
 |---|---|---|
-| a file path | `config.sops.secrets."x".path` | Forgejo DB password, Tailscale auth key |
-| a systemd credential | `LoadCredential=` (the Forgejo module's `secrets` option wraps this) | Forgejo S3 keys, `SECRET_KEY`; Cloudflare token for the DNS updater |
+| a file path | `config.sops.secrets."x".path` | Paperless admin password, Tailscale auth key |
+| a systemd credential | `LoadCredential=` | Cloudflare token for the DNS updater |
 | `KEY=value` in an environment file | `sops.templates` (rendered with placeholders) | `CF_DNS_API_TOKEN` for Traefik, `PAPERLESS_DBPASS`, `GCLOUD_API_TOKEN`, `TUNNEL_TOKEN` |
 
 *Why this is better than `.env`.* In compose, every secret sat decrypted in one plaintext `.env` (mode 0600) on
@@ -362,7 +338,7 @@ key is *also* accepted by sops-nix (its default), which gives you the alternativ
 host's identity; both work at once.
 
 *`restartUnits`.* Every secret and template declares which units to restart when it changes. Without this,
-rotating a Neon password in sops and deploying updates the file but leaves Forgejo running with the old one
+rotating a Neon password in sops and deploying updates the file but leaves the service running with the old one
 until something else restarts it; a classic sops-nix surprise.
 
 *What is deliberately **not** a secret.* Neon DB hostnames, the S3 endpoint, Grafana user IDs and URLs live in
@@ -378,33 +354,6 @@ not silently, if you forget to replace it. `nix run .#init` replaces it.
 *Rejected.* **agenix** (equally good; sops gives one multi-secret YAML, nested keys and templates, and keeps
 your existing SOPS+age workflow and muscle memory). **Secrets in the Nix store** (world-readable; never).
 
-### D8. Forgejo
-
-*Decision.* `services.forgejo` with the same settings as the 35-odd `FORGEJO__section__KEY` variables, expressed
-as `settings`. The differences worth knowing:
-
-* **TLS to Neon.** The nixpkgs module hard-codes `SSL_MODE = "disable"` for Postgres. I override it with
-  `lib.mkForce "require"` (Neon refuses plaintext anyway) and an invariant test asserts it stays `require`.
-* **S3 storage** (`STORAGE_TYPE = minio`, path-style, `SERVE_DIRECT = false`, SigV4) is carried over unchanged,
-  with the access key and secret delivered as credentials, never in `app.ini`.
-* **`SECRET_KEY` from sops, other tokens left generated.** `SECRET_KEY` encrypts data *inside the database*
-  (2FA secrets and similar). Your database lives at Neon and outlives any host, so this key must too:
-  it comes from sops, as `FORGEJO_SECRET_KEY` did. The module also generates `INTERNAL_TOKEN`, an OAuth2 JWT
-  secret and an LFS JWT secret into `/var/lib/forgejo/custom/conf/`; losing those costs sessions/tokens, not
-  data, and they are in the restic backup anyway.
-* **LFS** is enabled via the module's `lfs.enable`. It also provisions the LFS JWT secret, which the container
-  image used to generate for you.
-* **Declarative first admin.** Registration is off and sign-in is required, so a fresh install has no one who
-  can log in. `make forgejo-admin` ran the CLI in the container, but a CLI run from a shell cannot see the
-  database password (it reaches the service as a systemd credential, not in `app.ini`). So the bootstrap runs
-  in the unit's own `preStart`, after the module's `migrate`, where the credentials *are* available. It creates
-  the admin if missing, with `--must-change-password` (matching "random password printed once, change it
-  at first login"), and treats "already exists" as success, so it is idempotent. The password comes from the
-  sops secret `forgejo/admin-password`. Set `admin.username = null` to disable it.
-
-*Repositories* stay on local disk (`/var/lib/forgejo/repositories`) because Forgejo cannot keep bare repos in S3.
-They are in restic.
-
 ### D9. Paperless-ngx
 
 *Decision.* `services.paperless`, remote Neon Postgres, documents on local disk.
@@ -417,7 +366,7 @@ They are in restic.
   works without fighting the sandbox.
 * **Secret key** is generated by the module into `dataDir` on first start (and so is in the backup). I did not
   override it with sops: losing it logs people out, it does not lose data, so the extra moving part
-  is not worth it. Contrast with Forgejo's key (D8).
+  is not worth it.
 * **OCR languages are automatic.** The module builds Tesseract with exactly the languages named in
   `PAPERLESS_OCR_LANGUAGE` (split on `+`). In Docker you also had to install the packs. Natively, changing
   `ocrLanguage` triggers a rebuild of the Paperless package, so the first switch after changing it is slower.
@@ -435,8 +384,8 @@ They are in restic.
 
 * **No wizard, no "port 3000" gotcha.** Compose needed you to complete the setup wizard and set the admin
   port to 3000 because Traefik's file provider hard-coded it. Declarative settings mean AdGuard starts configured:
-  DNS on 53, UI on `127.0.0.1:3002`, Traefik routes `dns.<admin>` to it. (3000 is Forgejo's; D4's port table
-  exists because of exactly this kind of collision.)
+  DNS on 53, UI on `127.0.0.1:3002`, Traefik routes `dns.<admin>` to it. (D4's port table
+  exists to catch exactly this kind of collision.)
 * **Mutable on purpose.** Nix-supplied values win on every restart; everything else you configure in the UI
   (filters, rewrites, clients) persists in `/var/lib/private/AdGuardHome`, which restic backs up.
 * **Regression to know about:** the wizard also created an admin *user*, so the UI had its own login.
@@ -510,8 +459,8 @@ guaranteed-consistent snapshot, stop them first. I made that a knob: `homelab.ba
 stops the units before the backup and restarts them afterwards (restic's cleanup hook runs even when the
 backup fails). Default is empty, matching the original behaviour.
 
-*The Neon/restic mismatch (which the compose docs flag).* Databases and Forgejo's attachments are protected by
-Neon; repositories and documents by restic, and the two can be restored to different moments. `docs/neon.md`
+*The Neon/restic mismatch (which the compose docs flag).* Paperless's database is protected by
+Neon; its documents by restic, and the two can be restored to different moments. `docs/neon.md`
 recommends a `pg_dump` into the backed-up tree (especially for Paperless) and notes the repo does not do it.
 It is a small addition, so here it is: `homelab.backup.databaseDumps.enable` runs a `pg_dump -Fc`
 of every registered database right before the nightly backup (as a dependency of the backup unit, so ordering
@@ -575,8 +524,8 @@ and the break-glass port together.
 | You used Arcane for | Now |
 |---|---|
 | Seeing container state and stats | `systemctl status`, `homelab-doctor`, Grafana (per-service cgroup metrics) |
-| Logs | `journalctl -u forgejo -f`, Grafana Cloud logs (`{unit="forgejo.service"}`) |
-| A shell in a container | The services run on the host; `sudo -u forgejo …` or `systemd-run` |
+| Logs | `journalctl -u paperless-web -f`, Grafana Cloud logs (`{unit="paperless-web.service"}`) |
+| A shell in a container | The services run on the host; `sudo -u paperless …` or `systemd-run` |
 | One-off projects | Out of scope; run them as a NixOS service or a `nixos-container` |
 | Break-glass UI when DNS/Tailscale is broken | SSH to the host (always open on the LAN) |
 
@@ -653,7 +602,7 @@ a running container. Treat the first start as the test (`incus exec homelab -- h
 | One lock file for everything | `flake.lock`, versus per-image digests plus host packages plus Ansible |
 | Fewer manual steps in DR | DNS self-heals; no `bootstrap.sh`; one `nixos-anywhere` command for a bare machine |
 | Redis off the network | Unix socket instead of an internal docker network |
-| Declarative admin and AdGuard setup | No wizard, no "set the port to 3000", no `make forgejo-admin` |
+| Declarative AdGuard setup | No wizard, no "set the port to 3000" |
 
 **Worse (or merely different, but you should know)**
 
@@ -664,7 +613,6 @@ a running container. Treat the first start as the test (`incus exec homelab -- h
 | AdGuard UI has no login of its own | D10 | Add a user in the UI, or restore your old `AdGuardHome.yaml` |
 | Uptime Kuma 1 → 2 | D11 | Fresh start or follow upstream migration; back up first |
 | Paperless admin password is re-applied from sops | D9 | Treat sops as truth |
-| Git SSH on :2222 | D6 | Documented alternatives |
 | Neon hostnames are in git | D7 | Private repo, or move them to sops (they are two lines) |
 | Changing OCR language rebuilds a package | D9 | Do it once |
 | Single tailnet identity | The host *is* the node; the extra `homelab-*` container node is gone | Simpler: ssh-over-tailnet and the admin plane are the same node |
@@ -686,7 +634,7 @@ Cloudflare, Tailscale or Grafana. So the honest split is:
 | `nix flake check --all-systems --no-build` | evaluates packages, apps, devShells, formatter, checks, for x86_64 and aarch64 | pass, no warnings |
 | Invariants (`tests/invariants.nix`) | asserted at evaluation | pass |
 | The guards actually fire | broke them on purpose: open port 443 globally → build error naming the port; disable the firewall → error; duplicate port → error. Also: adding a *non*-colliding port works | all three fail correctly, the benign one passes |
-| Generated configuration is what I intend | inspected the evaluated Traefik routers/upstreams/static config, firewall rules, restic units, Forgejo settings and credential list, Paperless/Redis/Tailscale values | matches the design |
+| Generated configuration is what I intend | inspected the evaluated Traefik routers/upstreams/static config, firewall rules, restic units, Paperless/Redis/Tailscale values | matches the design |
 | Shell scripts | extracted the *generated* scripts from the instantiated derivations (DNS updater, DB dumper, doctor, `init`, `neon-bootstrap`) and ran `shellcheck` on each | clean |
 | Alloy pipeline | rendered with the registry-derived unit list and ran Alloy 1.16.0 `validate` | pass |
 | The Alloy placeholder bug | `replaceVars` fails the *build* on a stray `@…@`; evaluation does not catch it. I found a comment containing one and fixed it | fixed |
@@ -699,7 +647,6 @@ Cloudflare, Tailscale or Grafana. So the honest split is:
 * Anything that talks to the outside: the Neon API port in `neon-bootstrap`, Neon connectivity, Cloudflare API calls,
   ACME issuance, Tailscale login, Grafana ingestion.
 * `homelab-doctor` against live services, notably the S3 reachability probe (`curl --aws-sigv4` HEAD on the bucket).
-* Forgejo's built-in SSH server and the admin bootstrap in `preStart` on a real database.
 * cAdvisor in cgroup mode without Docker (D12).
 * The restic quiesce hooks and the `pg_dump` ordering under load.
 

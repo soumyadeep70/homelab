@@ -8,12 +8,11 @@ configured through NixOS options.** No Docker, no compose files, no `.env` on di
 
 | | Admin plane (tailnet only) | Public plane (optional) |
 |---|---|---|
-| Services | Forgejo, Paperless-ngx, Jellyfin, Uptime Kuma, AdGuard Home, Traefik UI | nothing by default |
-| Reach it via | `https://<name>.<homelab.domain.admin>` + git over SSH | Cloudflare Tunnel |
+| Services | Paperless-ngx, Jellyfin, Uptime Kuma, AdGuard Home, Traefik UI | nothing by default |
+| Reach it via | `https://<name>.<homelab.domain.admin>` | Cloudflare Tunnel |
 | Entry | Tailscale → Traefik (wildcard TLS, Cloudflare DNS-01) | `cloudflared` (outbound only) |
 
-Databases and Forgejo's object storage stay on **Neon**; Paperless documents and git repositories stay on
-local disk and are backed up by **restic**; metrics and logs go to **Grafana Cloud** through **Alloy**.
+Paperless's database stays on **Neon**; its documents stay on local disk and are backed up by **restic**; metrics and logs go to **Grafana Cloud** through **Alloy**.
 Secrets live in **sops-nix** (age). That is the whole compose repo, minus the container runtime.
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) first if you want to know *why* anything is the way it is.**
@@ -26,7 +25,7 @@ Day-to-day and migration steps are in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | `stacks/*/compose.yml` | `modules/**` (one NixOS module per component, `homelab.*` options) |
 | Tailscale container + shared netns | `services.tailscale` + default-deny firewall, ports opened on `tailscale0` only |
 | Traefik with Docker labels | `services.traefik`, routes generated from a service registry |
-| Forgejo / Paperless containers | `services.forgejo` / `services.paperless` (+ Redis on a unix socket) |
+| Paperless container | `services.paperless` (+ Redis on a unix socket) |
 | Jellyfin, Uptime Kuma, AdGuard | `services.jellyfin` / `services.uptime-kuma` / `services.adguardhome` |
 | Alloy container + Docker socket | `services.alloy`, cgroup metrics and journald logs |
 | restic container with three crons | two `services.restic.backups` units (nightly backup, weekly prune + check) |
@@ -84,7 +83,7 @@ modules/
   options.nix             homelab.* globals, port table, and the SERVICE REGISTRY
   secrets.nix             sops-nix defaults (age key file)
   network/                tailscale, firewall, traefik, adguard, cloudflare-dns, cloudflared
-  apps/                   forgejo, paperless, jellyfin, uptime-kuma
+  apps/                   paperless, jellyfin, uptime-kuma
   observability.nix       Alloy -> Grafana Cloud
   backup.nix              restic (+ optional pg_dump of the Neon databases)
   doctor.nix              homelab-doctor
