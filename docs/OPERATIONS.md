@@ -4,16 +4,16 @@ How to deploy it, run it, recover it, and move to it from the compose repo.
 The reasoning behind the choices is in [DESIGN.md](DESIGN.md).
 
 1. [Before you start](#1-before-you-start)
-2. [First deploy](#2-first-deploy)
-3. [Verify it](#3-verify-it)
-4. [Day-to-day](#4-day-to-day)
-5. [Secrets](#5-secrets)
-6. [Backups and disaster recovery](#6-backups-and-disaster-recovery)
-7. [Migrating from the compose repo](#7-migrating-from-the-compose-repo)
-8. [Troubleshooting](#8-troubleshooting)
-9. [Running in an Incus container](#9-running-in-an-incus-container)
+1. [First deploy](#2-first-deploy)
+1. [Verify it](#3-verify-it)
+1. [Day-to-day](#4-day-to-day)
+1. [Secrets](#5-secrets)
+1. [Backups and disaster recovery](#6-backups-and-disaster-recovery)
+1. [Migrating from the compose repo](#7-migrating-from-the-compose-repo)
+1. [Troubleshooting](#8-troubleshooting)
+1. [Running in an Incus container](#9-running-in-an-incus-container)
 
----
+______________________________________________________________________
 
 ## 1. Before you start
 
@@ -41,7 +41,7 @@ Port 2222 (Forgejo SSH) and 53 (DNS) are covered by `tag:homelab:*`; if you writ
 
 On your **workstation**: Nix with flakes enabled. On the **target**: any machine that can run NixOS, with `/dev/net/tun`.
 
----
+______________________________________________________________________
 
 ## 2. First deploy
 
@@ -86,7 +86,7 @@ The age key must reach the host before the first activation can decrypt anything
 `--extra-files`). Without it the unit that needs a secret fails with a decryption error instead of starting,
 which is the intended failure mode.
 
----
+______________________________________________________________________
 
 ## 3. Verify it
 
@@ -105,8 +105,8 @@ Neon; and the next run and last result of both backup timers.
 From a **device on your tailnet**:
 
 1. `https://git.<admin domain>`: sign in with the admin you configured (`--must-change-password` makes you pick a new one).
-2. Add an SSH key in Forgejo, then `git clone ssh://git@git.<admin domain>:2222/<you>/<repo>.git`.
-3. `https://docs.<admin domain>` (Paperless), `https://status.<admin domain>` (Kuma),
+1. Add an SSH key in Forgejo, then `git clone ssh://git@git.<admin domain>:2222/<you>/<repo>.git`.
+1. `https://docs.<admin domain>` (Paperless), `https://status.<admin domain>` (Kuma),
    `https://media.<admin domain>` (Jellyfin), `https://dns.<admin domain>` (AdGuard), `https://traefik.<admin domain>`.
 
 From a device **not** on the tailnet (a phone on mobile data, Tailscale off): all of the above must fail to connect.
@@ -115,7 +115,7 @@ That is the test that matters.
 **Optional, DNS for the whole tailnet:** in the Tailscale admin console → DNS → add a nameserver with the host's tailnet
 IP to use AdGuard everywhere. Open the AdGuard UI once to review filters.
 
----
+______________________________________________________________________
 
 ## 4. Day-to-day
 
@@ -137,19 +137,19 @@ IP to use AdGuard everywhere. Open the AdGuard UI once to review filters.
 Nothing updates itself. That matches the compose repo (updates happen when you run `make update`), and
 is a deliberate default; `system.autoUpgrade` is two lines if you want it.
 
----
+______________________________________________________________________
 
 ## 5. Secrets
 
-* **Edit:** `sops secrets/homelab.yaml`, then `make switch`. Every secret and template declares `restartUnits`,
+- **Edit:** `sops secrets/homelab.yaml`, then `make switch`. Every secret and template declares `restartUnits`,
   so the service that uses a changed value is restarted by the deploy. You do not restart anything by hand.
-* **Rotate a Neon password:** reset it in the Neon console, update the sops value, `make switch`.
-* **Add a second admin or a backup key:** add another `age:` recipient in `.sops.yaml`, then `sops updatekeys secrets/homelab.yaml`.
-* **Paperless admin password** is re-applied whenever the sops value changes (DESIGN.md D9). Treat sops as the truth.
-* **Never** put a secret in `hosts/` or `modules/`: anything in Nix is world-readable in `/nix/store`. The invariants test
+- **Rotate a Neon password:** reset it in the Neon console, update the sops value, `make switch`.
+- **Add a second admin or a backup key:** add another `age:` recipient in `.sops.yaml`, then `sops updatekeys secrets/homelab.yaml`.
+- **Paperless admin password** is re-applied whenever the sops value changes (DESIGN.md D9). Treat sops as the truth.
+- **Never** put a secret in `hosts/` or `modules/`: anything in Nix is world-readable in `/nix/store`. The invariants test
   fails if a secret path is not under `/run/secrets`, which catches the common slip.
 
----
+______________________________________________________________________
 
 ## 6. Backups and disaster recovery
 
@@ -171,10 +171,13 @@ sudo restic-homelab restore latest --target /tmp/restore-test --include /var/lib
 ### Rebuilding after losing the machine
 
 1. Install NixOS on new hardware (`make install TARGET=root@<ip>`, or any NixOS install plus this repo).
-2. Put your **age key** at `/var/lib/sops-nix/key.txt` (from your password manager) *before* the first activation.
-3. `make switch`. All services come up with empty local state, connected to the **same** Neon databases and bucket, so
+
+1. Put your **age key** at `/var/lib/sops-nix/key.txt` (from your password manager) *before* the first activation.
+
+1. `make switch`. All services come up with empty local state, connected to the **same** Neon databases and bucket, so
    accounts, issues, documents' metadata and attachments are already there.
-4. Restore the local state:
+
+1. Restore the local state:
 
    ```sh
    sudo systemctl stop forgejo paperless-web paperless-scheduler paperless-consumer paperless-task-queue jellyfin uptime-kuma adguardhome
@@ -184,12 +187,14 @@ sudo restic-homelab restore latest --target /tmp/restore-test --include /var/lib
 
    restic restores ownership, and the paths are absolute, so repositories, documents and SQLite files land where
    the services expect them. (If a service starts and creates fresh state before the restore, stopping it first as above matters.)
-5. The new host has a new tailnet IP. `homelab-admin-dns` fixes the Cloudflare record on its own; check with
+
+1. The new host has a new tailnet IP. `homelab-admin-dns` fixes the Cloudflare record on its own; check with
    `sudo homelab-doctor`. Remove the dead node from the Tailscale admin console.
-6. If you use `databaseDumps`, the dumps are in the restored `/var/lib/private/homelab-backups/pg/` and can be loaded into
+
+1. If you use `databaseDumps`, the dumps are in the restored `/var/lib/private/homelab-backups/pg/` and can be loaded into
    a fresh Neon project with `pg_restore` should Neon itself be the thing you lost.
 
----
+______________________________________________________________________
 
 ## 7. Migrating from the compose repo
 
@@ -265,13 +270,13 @@ sudo homelab-doctor
 Check each app from a tailnet device (repositories listed, documents searchable, AdGuard login works), then:
 
 1. Point your tailnet DNS (if you used it) at the new host's tailnet IP.
-2. Update clone URLs: git over SSH is now `ssh://git@git.<admin domain>:2222/...` (DESIGN.md D6). `git remote set-url origin …`.
-3. Remove the old tailnet node; decommission the compose host after a few days of the new backups succeeding.
+1. Update clone URLs: git over SSH is now `ssh://git@git.<admin domain>:2222/...` (DESIGN.md D6). `git remote set-url origin …`.
+1. Remove the old tailnet node; decommission the compose host after a few days of the new backups succeeding.
 
 Rollback during the first days is cheap: the compose host's data is untouched (you only *copied*), and the databases are shared,
 so as long as you do not run both stacks at once, you can `make up` on the old host.
 
----
+______________________________________________________________________
 
 ## 8. Troubleshooting
 
@@ -295,7 +300,7 @@ so as long as you do not run both stacks at once, you can `make up` on the old h
 Emergency access if the tailnet is unavailable: **SSH to the host** over the LAN (the one port the host file opens).
 From there everything is `systemctl` and `journalctl`. There is no separate break-glass web UI any more.
 
----
+______________________________________________________________________
 
 ## 9. Running in an Incus container
 
@@ -312,10 +317,10 @@ and without them the config evaluates fine and then fails at runtime.
 
 What `incus.nix` changes, and why (all evaluated, none run: see DESIGN.md D19):
 
-* imports nixpkgs' `lxc-container.nix`: sets `boot.isContainer` and the hook that repoints `/sbin/init` at the
+- imports nixpkgs' `lxc-container.nix`: sets `boot.isContainer` and the hook that repoints `/sbin/init` at the
   new generation on every switch. **Without it the container reboots into its original image and your config is gone.**
-* `sops.useTmpfs = true`: sops-nix's default ramfs cannot be mounted in an unprivileged container.
-* `networking.firewall.checkReversePath = false`: avoids needing a kernel module only the host can load.
+- `sops.useTmpfs = true`: sops-nix's default ramfs cannot be mounted in an unprivileged container.
+- `networking.firewall.checkReversePath = false`: avoids needing a kernel module only the host can load.
   The filter is redundant for this design (admin ports exist only on `tailscale0`, plus `ts-only`).
 
 ### Create and deploy
@@ -347,12 +352,12 @@ Verify with `incus exec homelab -- homelab-doctor`, then the checks in section 3
 
 ### What to expect
 
-* **Network.** On Incus's default NAT bridge, the container's ports are not reachable from your LAN at all unless you add a
+- **Network.** On Incus's default NAT bridge, the container's ports are not reachable from your LAN at all unless you add a
   proxy device or forward, which gives you a third layer in front of the container's own firewall. The container is its own
   Tailscale node, so the admin plane is reachable over the tailnet exactly as on bare metal.
-* **Metrics.** Alloy sees the container's view: with lxcfs, CPU and memory reflect the container's limits, not the host's. The
+- **Metrics.** Alloy sees the container's view: with lxcfs, CPU and memory reflect the container's limits, not the host's. The
   cgroup (per-service) metrics are scoped to the container. If cAdvisor misbehaves here, drop it as described in the troubleshooting table.
-* **Backups.** An in-container repository dies with the container. Mount external storage as above.
-* **GPU transcoding for Jellyfin.** Add an Incus `gpu` device, set `homelab.jellyfin.hardwareAcceleration = true`, and make sure the
+- **Backups.** An in-container repository dies with the container. Mount external storage as above.
+- **GPU transcoding for Jellyfin.** Add an Incus `gpu` device, set `homelab.jellyfin.hardwareAcceleration = true`, and make sure the
   `render`/`video` group ids inside the container match the device's group (`gid=` on the device).
-* **Do not combine** `homelab` and `homelab-incus` on one machine: pick the target that matches where it runs.
+- **Do not combine** `homelab` and `homelab-incus` on one machine: pick the target that matches where it runs.

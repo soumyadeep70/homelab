@@ -1,4 +1,3 @@
-// Nix is installed in the container, and every tool comes from THIS repo's pinned flake (`packages.dev-tools`)
 {
   "name": "homelab-nix",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
@@ -18,7 +17,12 @@
     "PATH": "${containerEnv:PATH}:/home/vscode/.nix-profile/bin"
   },
 
-  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "postCreateCommand": {
+    "configure-git": "git config --global --add safe.directory \"$PWD\"",
+    "wait-for-nix-daemon": "until nix store info >/dev/null 2>&1; do echo 'Waiting for Nix daemon...'; sleep 2; done",
+    "setup-devtools-and-hooks": "nix profile add .#dev-tools .#pre-commit-setup && setup-pre-commit",
+    "check-flake-metadata": "nix flake metadata >/dev/null || echo \"warning: could not prefetch flake inputs (offline?)\" >&2"
+  },
 
   "customizations": {
     "vscode": {
@@ -26,7 +30,8 @@
         "jnoortheen.nix-ide",
         "timonwong.shellcheck",
         "redhat.vscode-yaml",
-        "github.vscode-github-actions"
+        "github.vscode-github-actions",
+        "ms-vscode.makefile-tools"
       ]
     }
   },

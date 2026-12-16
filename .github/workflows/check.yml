@@ -15,7 +15,7 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      - name: Flake check (evaluates every output, runs tests/invariants.nix, shellchecks the scripts)
+      - name: Flake check
         run: nix flake check --all-systems
 
       - name: Build the host closure (not activated)
@@ -26,9 +26,3 @@ jobs:
           cfg=$(nix build .#nixosConfigurations.homelab.config.environment.etc.\"alloy/config.alloy\".source --no-link --print-out-paths)
           GCLOUD_PROM_URL=x GCLOUD_PROM_USER=x GCLOUD_LOKI_URL=x GCLOUD_LOKI_USER=x GCLOUD_API_TOKEN=x \
             nix run nixpkgs#grafana-alloy -- validate "$cfg"
-
-      - name: Static analysis (advisory)
-        continue-on-error: true
-        run: |
-          nix run nixpkgs#statix -- check .
-          nix run nixpkgs#deadnix -- --fail .

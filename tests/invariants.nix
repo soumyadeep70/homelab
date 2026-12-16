@@ -61,9 +61,9 @@ let
       && cfg.services.forgejo.settings.service.REQUIRE_SIGNIN_VIEW;
 
     "tailscale state is not backed up (a clone must never share an identity)" =
-      !(lib.any (path: lib.hasPrefix "/var/lib/tailscale" path) (
-        cfg.services.restic.backups.homelab.paths
-      ));
+      !(lib.any (
+        path: lib.hasPrefix "/var/lib/tailscale" path
+      ) cfg.services.restic.backups.homelab.paths);
 
     "the weekly maintenance unit prunes and checks but never backs up" =
       cfg.services.restic.backups.homelab-maintenance.paths == [ ]

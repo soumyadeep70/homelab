@@ -1,10 +1,19 @@
 # sops-nix wiring. Secrets are decrypted at activation into /run/secrets (tmpfs) and never enter the
 # Nix store. Individual modules declare the secrets they need; this file only sets the defaults.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  inputs,
+  ...
+}:
 let
   cfg = config.homelab;
 in
 {
+  imports = [
+    inputs.sops-nix.nixosModules.sops
+  ];
+
   options.homelab.secrets = {
     file = lib.mkOption {
       type = lib.types.path;

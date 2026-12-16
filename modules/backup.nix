@@ -24,7 +24,7 @@ let
   dbs = lib.filterAttrs (_: s: s.database != null) cfg.services;
 
   common = {
-    repository = b.repository;
+    inherit (b) repository;
     passwordFile = config.sops.secrets."restic/password".path;
     environmentFile = lib.mkIf b.remoteCredentials config.sops.secrets."restic/environment".path;
   };
