@@ -67,10 +67,8 @@
     ];
   };
 
-  # Values come from `nix run .#neon-bootstrap`. Hostnames are identifiers; passwords are in sops.
   homelab.paperless = {
     enable = true;
-    database.host = "ep-REPLACE-ME-2.ap-southeast-1.aws.neon.tech";
     # ocrLanguage = "eng+deu";
   };
 
@@ -87,7 +85,6 @@
   homelab.backup = {
     enable = true;
     repository = "/var/backup/restic"; # point at an external disk, NAS mount or remote!
-    databaseDumps.enable = true;
   };
 
   services.openssh = {

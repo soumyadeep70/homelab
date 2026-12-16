@@ -74,17 +74,12 @@
           paths = devTools pkgs;
         };
         init = pkgs.callPackage ./scripts/init.nix { };
-        neon-bootstrap = pkgs.callPackage ./scripts/neon-bootstrap.nix { };
       });
 
       apps = forAllSystems (pkgs: {
         init = {
           type = "app";
           program = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.init;
-        };
-        neon-bootstrap = {
-          type = "app";
-          program = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.neon-bootstrap;
         };
       });
 
@@ -105,7 +100,7 @@
           nixos = self.nixosConfigurations.homelab-incus;
         };
         # Building the packages runs shellcheck on the scripts (writeShellApplication).
-        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) init neon-bootstrap;
+        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) init;
       });
     };
 }

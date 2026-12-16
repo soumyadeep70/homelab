@@ -26,6 +26,8 @@
       };
       # DynamicUser + StateDirectory: the real directory is under /var/lib/private.
       backup.paths = [ "/var/lib/private/uptime-kuma" ];
+      # kuma.db runs in WAL mode (server/database.js sets journal_mode = WAL): snapshot it, never copy it raw.
+      backup.sqlite = [ "/var/lib/private/uptime-kuma/kuma.db" ];
     };
   };
 }

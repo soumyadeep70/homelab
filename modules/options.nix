@@ -2,7 +2,7 @@
 #
 # Every app module declares what it is once, in `homelab.services.<name>`:
 # which systemd units make it up, where its web UI listens, which paths hold state, which
-# database it uses. The generic modules (Traefik, restic, Alloy, doctor) only read the registry,
+# SQLite databases it keeps. The generic modules (Traefik, restic, Alloy, doctor) only read the registry,
 # so adding a service never means editing four other files.
 {
   config,
@@ -50,44 +50,18 @@ let
             default = [ ];
             description = "restic exclude patterns.";
           };
-        };
-
-        database = lib.mkOption {
-          default = null;
-          description = "Remote (Neon) Postgres database used by the service. Drives the doctor's connectivity check and the optional logical dumps.";
-          type = lib.types.nullOr (
-            lib.types.submodule {
-              options = {
-                host = lib.mkOption { type = lib.types.str; };
-                port = lib.mkOption {
-                  type = lib.types.port;
-                  default = 5432;
-                };
-                name = lib.mkOption { type = lib.types.str; };
-                user = lib.mkOption { type = lib.types.str; };
-                passwordFile = lib.mkOption {
-                  type = lib.types.path;
-                  description = "Runtime path of the file holding the password (a sops-nix secret path, never a store path).";
-                };
-              };
-            }
-          );
-        };
-
-        storage = lib.mkOption {
-          default = null;
-          description = "Remote S3-compatible bucket used by the service (Neon object storage). Drives the doctor's reachability check.";
-          type = lib.types.nullOr (
-            lib.types.submodule {
-              options = {
-                endpoint = lib.mkOption { type = lib.types.str; };
-                region = lib.mkOption { type = lib.types.str; };
-                bucket = lib.mkOption { type = lib.types.str; };
-                accessKeyIdFile = lib.mkOption { type = lib.types.path; };
-                secretAccessKeyFile = lib.mkOption { type = lib.types.path; };
-              };
-            }
-          );
+          sqlite = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            example = [ "/var/lib/myapp/app.db" ];
+            description = ''
+              Absolute paths of live SQLite databases; the file name may be a shell glob, e.g.
+              `/var/lib/jellyfin/data/*.db`. They are never backed up as plain files: a database in WAL mode keeps
+              recent commits in `<db>-wal`, so copying the main file alone silently loses them. Instead, restic
+              excludes each of them (and its -wal/-shm/-journal companions) and stores a consistent snapshot taken
+              with `VACUUM INTO` right before every run. See modules/backup.nix.
+            '';
+          };
         };
       };
     };

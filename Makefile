@@ -19,9 +19,6 @@ init: ## Create the age key, .sops.yaml recipient and secrets/homelab.yaml (gene
 secrets: ## Edit the encrypted secrets
 	sops secrets/homelab.yaml
 
-neon-bootstrap: ## Create/reuse one Neon project per service and print the values: NEON_API_KEY=... make neon-bootstrap
-	nix run .#neon-bootstrap
-
 check: ## Evaluate everything, run invariants, shellcheck the scripts (no VM needed)
 	nix flake check
 
@@ -51,4 +48,4 @@ update: ## Bump flake inputs (then: make check && make diff)
 fmt: ## Format all Nix files
 	nix fmt
 
-.PHONY: help init secrets neon-bootstrap check build diff test switch install doctor update fmt
+.PHONY: help init secrets check build diff test switch install doctor update fmt

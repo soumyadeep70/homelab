@@ -52,8 +52,7 @@ writeShellApplication {
     sops --encrypt --in-place "$out"
     echo
     echo "wrote $out (generated: paperless admin password, restic password)"
-    echo "next:  sops $out        # replace every REPLACE_ME (Tailscale, Cloudflare, Grafana Cloud, Neon)"
-    echo "       nix run .#neon-bootstrap    # creates the Neon projects and prints the Neon values"
+    echo "next:  sops $out        # replace every REPLACE_ME (Tailscale, Cloudflare, Grafana Cloud)"
     echo "!! also keep the generated restic password outside this machine: lose it and the backups are unreadable."
   '';
 }

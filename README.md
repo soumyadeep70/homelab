@@ -12,7 +12,8 @@ configured through NixOS options.** No Docker, no compose files, no `.env` on di
 | Reach it via | `https://<name>.<homelab.domain.admin>` | Cloudflare Tunnel |
 | Entry | Tailscale → Traefik (wildcard TLS, Cloudflare DNS-01) | `cloudflared` (outbound only) |
 
-Paperless's database stays on **Neon**; its documents stay on local disk and are backed up by **restic**; metrics and logs go to **Grafana Cloud** through **Alloy**.
+There is no external database or object storage: every app keeps its state under `/var/lib`, databases are **SQLite**,
+and **restic** backs it all up (databases through consistent snapshots, never as live files); metrics and logs go to **Grafana Cloud** through **Alloy**.
 Secrets live in **sops-nix** (age). That is the whole compose repo, minus the container runtime.
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) first if you want to know *why* anything is the way it is.**
@@ -43,13 +44,12 @@ git clone <your-repo> homelab-nix && cd homelab-nix
 
 nix run .#init                          # age key, .sops.yaml, secrets/homelab.yaml (generated values filled in)
 sops secrets/homelab.yaml               # replace every REPLACE_ME (Tailscale, Cloudflare, Grafana Cloud)
-NEON_API_KEY=napi_... nix run .#neon-bootstrap   # prints Neon secrets + endpoints; paste them in
-$EDITOR hosts/homelab/default.nix       # domains, Neon endpoints, Grafana URLs, your SSH key
+$EDITOR hosts/homelab/default.nix       # domains, Grafana URLs, your SSH key
 nixos-generate-config --show-hardware-config > hosts/homelab/hardware-configuration.nix   # on the target
 
 make check                              # evaluates everything, runs the invariants, shellchecks the scripts
 make install TARGET=root@<ip>           # bare machine (wipes it!), or:  make switch  on an existing NixOS box
-sudo homelab-doctor                     # on the host: services, tailnet, DNS, TLS, Neon, backups
+sudo homelab-doctor                     # on the host: services, tailnet, DNS, TLS, SQLite snapshots, backups
 ```
 
 Running in an **Incus/LXC container** instead? Use the `homelab-incus` output (`hosts/homelab/incus.nix`) and read
@@ -85,12 +85,12 @@ modules/
   network/                tailscale, firewall, traefik, adguard, cloudflare-dns, cloudflared
   apps/                   paperless, jellyfin, uptime-kuma
   observability.nix       Alloy -> Grafana Cloud
-  backup.nix              restic (+ optional pg_dump of the Neon databases)
+  backup.nix              restic + safe snapshots of the SQLite databases (+ homelab-sqlite-restore)
   doctor.nix              homelab-doctor
 config/alloy/             the Alloy pipeline (a real .alloy file, two tokens filled in by Nix)
 hosts/homelab/            shared host config (YOUR values) + hardware-configuration.nix (VM/metal) or incus.nix (container)
 secrets/                  homelab.example.yaml (template) and homelab.yaml (sops-encrypted)
-scripts/                  `init` and `neon-bootstrap` (packaged as flake apps)
+scripts/                  `init` (packaged as a flake app)
 tests/invariants.nix      security properties, checked at `nix flake check`
 docs/                     DESIGN.md (decisions and reasoning), OPERATIONS.md (run it, move to it)
 .devcontainer/ .vscode/   development environment for machines without NixOS
@@ -119,4 +119,4 @@ network namespace.
 
 A machine that can run NixOS (x86_64 or aarch64), `/dev/net/tun` available (not an issue on bare metal or
 a normal VM; on LXC/VPS enable TUN), and the accounts the compose repo already needed: Tailscale,
-Cloudflare (a zone + API token), Neon, Grafana Cloud. Nix with flakes on your workstation.
+Cloudflare (a zone + API token), Grafana Cloud. Nix with flakes on your workstation.

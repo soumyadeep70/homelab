@@ -1,5 +1,5 @@
-# `homelab-doctor`: the native `make doctor` + `make cloud-check`. Installed on the host; run it as root
-# (it reads the decrypted secrets to test the Neon credentials).
+# `homelab-doctor`: the native `make doctor`. Installed on the host; run it as root
+# (it reads the SQLite snapshots, which are root-only).
 {
   config,
   lib,
@@ -10,8 +10,7 @@ let
   cfg = config.homelab;
   routed = lib.filterAttrs (_: s: s.route != null) cfg.services;
   firstRoute = lib.head (lib.mapAttrsToList (_: s: s.route.subdomain) routed ++ [ "traefik" ]);
-  dbs = lib.filterAttrs (_: s: s.database != null) cfg.services;
-  buckets = lib.filterAttrs (_: s: s.storage != null) cfg.services;
+  sqliteOn = cfg.backup.enable && cfg.backup.sqlite.enable;
   allUnits = lib.unique (lib.concatMap (s: s.units) (lib.attrValues cfg.services));
 
   doctor = pkgs.writeShellApplication {
@@ -19,10 +18,10 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.curl
+      pkgs.findutils
       pkgs.gawk
       pkgs.glibc.bin # getent
       pkgs.iproute2
-      pkgs.postgresql
       config.services.tailscale.package
       config.systemd.package
     ];
@@ -61,27 +60,24 @@ let
       echo "== listeners not on loopback (the firewall must hide these from everything but tailscale0)"
       ss -H -ltnu | awk '$5 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/ {print "      " $1 " " $5}' | sort -u
 
-      echo "== Neon databases"
-      ${lib.concatStringsSep "\n" (
-        lib.mapAttrsToList (n: s: ''
-          if PGPASSWORD="$(cat ${lib.escapeShellArg s.database.passwordFile})" PGCONNECT_TIMEOUT=30 \
-               psql "host=${s.database.host} port=${toString s.database.port} dbname=${s.database.name} user=${s.database.user} sslmode=require" \
-               -tAc 'select 1' >/dev/null 2>&1; then good "${n} database"; else warn "${n} database unreachable or credentials rejected"; fi
-        '') dbs
-      )}
+${lib.optionalString sqliteOn ''
+      echo "== SQLite snapshots (what restic actually stores for the databases)"
+      stage=${lib.escapeShellArg cfg.backup.sqlite.stagingDir}
+      if systemctl is-failed --quiet homelab-sqlite-backup.service; then
+        warn "the last snapshot run FAILED, so backups carry stale snapshots (journalctl -u homelab-sqlite-backup)"
+      else
+        good "last snapshot run: $(systemctl show -p Result --value homelab-sqlite-backup.service)"
+      fi
+      now="$(date +%s)"
+      count=0
+      while IFS= read -r f; do
+        count=$((count + 1))
+        age=$(( (now - $(stat -c %Y "$f")) / 3600 ))
+        if [ "$age" -gt 36 ]; then warn "''${f#"$stage"}: snapshot is $age h old"; else good "''${f#"$stage"} ($age h old, $(stat -c %s "$f") bytes)"; fi
+      done < <(find "$stage" -type f ! -name '*.tmp' ! -name '.*' 2>/dev/null | sort)
+      [ "$count" -gt 0 ] || warn "no snapshots found in $stage (has a backup run yet?)"
 
-      echo "== Neon object storage"
-      ${lib.concatStringsSep "\n" (
-        lib.mapAttrsToList (n: s: ''
-          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -I \
-            --aws-sigv4 "aws:amz:${s.storage.region}:s3" \
-            --user "$(cat ${lib.escapeShellArg s.storage.accessKeyIdFile}):$(cat ${lib.escapeShellArg s.storage.secretAccessKeyFile})" \
-            "https://${s.storage.endpoint}/${s.storage.bucket}" || true)"
-          if [ "$code" = 200 ]; then good "${n} bucket ${s.storage.bucket}"; else warn "${n} bucket answered HTTP $code"; fi
-        '') buckets
-      )}
-
-      echo "== backups"
+''}      echo "== backups"
       for t in restic-backups-homelab restic-backups-homelab-maintenance; do
         if systemctl is-enabled --quiet "$t.timer" 2>/dev/null; then
           good "$t.timer: next $(systemctl show -p NextElapseUSecRealtime --value "$t.timer"), last result $(systemctl show -p Result --value "$t.service")"
