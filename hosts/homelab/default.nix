@@ -70,23 +70,8 @@
     "intel-media-sdk-23.2.2"
   ];
 
-  # Values come from `nix run .#neon-bootstrap`. Hostnames are identifiers; passwords are in sops.
-  homelab.forgejo = {
-    enable = true;
-    database.host = "ep-REPLACE-ME.ap-southeast-1.aws.neon.tech";
-    storage = {
-      endpoint = "REPLACE-ME.storage.ap-southeast-1.aws.neon.tech";
-      region = "ap-southeast-1";
-    };
-    admin = {
-      username = "admin";
-      email = "you@example.com";
-    };
-  };
-
   homelab.paperless = {
     enable = true;
-    database.host = "ep-REPLACE-ME-2.ap-southeast-1.aws.neon.tech";
     # ocrLanguage = "eng+deu";
   };
 
@@ -103,7 +88,6 @@
   homelab.backup = {
     enable = true;
     repository = "/var/backup/restic"; # point at an external disk, NAS mount or remote!
-    databaseDumps.enable = true;
   };
 
   services.openssh = {

@@ -8,13 +8,17 @@ let
   routers = traefik.dynamicConfigOptions.http.routers;
   fw = cfg.networking.firewall;
   ts = cfg.services.tailscale.interfaceName;
+  nightly = cfg.services.restic.backups.homelab;
+
+  # SQLite databases registered by the services, and whether the safe snapshot path is active.
+  sqlitePaths = lib.concatMap (s: s.backup.sqlite) (lib.attrValues cfg.homelab.services);
+  sqliteOn = cfg.homelab.backup.enable && cfg.homelab.backup.sqlite.enable;
 
   # Everything the admin plane serves, opened on tailscale0 only.
   adminPorts = [
     cfg.homelab.ports.http
     cfg.homelab.ports.https
   ]
-  ++ lib.optional cfg.homelab.forgejo.enable cfg.homelab.ports.forgejoSsh
   ++ lib.optional cfg.homelab.adguard.enable cfg.homelab.ports.dns;
 
   checks = {
@@ -50,15 +54,40 @@ let
       lib.all (s: lib.hasPrefix "/run/secrets" s.path) (lib.attrValues cfg.sops.secrets)
       && lib.all (t: lib.hasPrefix "/run/secrets" t.path) (lib.attrValues cfg.sops.templates);
 
-    "forgejo database connection requires TLS" =
-      cfg.services.forgejo.settings.database.SSL_MODE == "require";
+    "no network database is configured (Paperless uses its embedded SQLite)" =
+      !(cfg.services.paperless.settings ? PAPERLESS_DBHOST)
+      && (cfg.services.paperless.settings.PAPERLESS_DBENGINE or "sqlite") == "sqlite";
 
-    "paperless database connection requires TLS" =
-      cfg.services.paperless.settings.PAPERLESS_DBSSLMODE == "require";
+    "the databases of Paperless and Uptime Kuma are registered for snapshotting" =
+      (
+        !cfg.homelab.paperless.enable || lib.elem "${cfg.services.paperless.dataDir}/db.sqlite3" sqlitePaths
+      )
+      && (!cfg.homelab.uptimeKuma.enable || lib.elem "/var/lib/private/uptime-kuma/kuma.db" sqlitePaths);
 
-    "forgejo registration is disabled and sign-in is required" =
-      cfg.services.forgejo.settings.service.DISABLE_REGISTRATION
-      && cfg.services.forgejo.settings.service.REQUIRE_SIGNIN_VIEW;
+    "every registered SQLite database is excluded from the raw backup, with its -wal/-shm/-journal" =
+      !sqliteOn
+      || lib.all (
+        p:
+        lib.all (f: lib.elem f nightly.exclude) [
+          p
+          "${p}-wal"
+          "${p}-shm"
+          "${p}-journal"
+        ]
+      ) sqlitePaths;
+
+    "the SQLite snapshots are part of the nightly backup" =
+      !sqliteOn || sqlitePaths == [ ] || lib.elem cfg.homelab.backup.sqlite.stagingDir nightly.paths;
+
+    "the snapshot runs before the backup" =
+      !sqliteOn
+      || sqlitePaths == [ ]
+      || lib.hasInfix "homelab-sqlite-backup.service" nightly.backupPrepareCommand;
+
+    "a failed snapshot fails the backup run instead of passing silently" =
+      !sqliteOn
+      || sqlitePaths == [ ]
+      || lib.hasInfix "is-failed --quiet homelab-sqlite-backup.service" nightly.backupCleanupCommand;
 
     "tailscale state is not backed up (a clone must never share an identity)" =
       !(lib.any (

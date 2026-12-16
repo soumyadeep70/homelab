@@ -1,5 +1,5 @@
 {
-  description = "Homelab on NixOS: Forgejo, Paperless-ngx, Jellyfin, Uptime Kuma, AdGuard, Traefik and Tailscale as native systemd services";
+  description = "Homelab on NixOS: Paperless-ngx, Jellyfin, Uptime Kuma, AdGuard, Traefik and Tailscale as native systemd services";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -85,16 +85,11 @@
               ${config.pre-commit.installationScript}
             '';
             init = pkgs.callPackage ./scripts/init.nix { };
-            neon-bootstrap = pkgs.callPackage ./scripts/neon-bootstrap.nix { };
           };
           apps = {
             init = {
               type = "app";
               program = lib.getExe self'.packages.init;
-            };
-            neon-bootstrap = {
-              type = "app";
-              program = lib.getExe self'.packages.neon-bootstrap;
             };
           };
           treefmt = {

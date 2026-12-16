@@ -54,6 +54,9 @@
         port = config.homelab.ports.jellyfin;
       };
       backup.paths = [ config.services.jellyfin.dataDir ]; # the transcode/image cache is in /var/cache and is not backed up
+      # Jellyfin's databases (jellyfin.db, library.db, plugin databases) live in <dataDir>/data. The glob is
+      # filtered at runtime: only files that really are SQLite databases are snapshotted.
+      backup.sqlite = [ "${config.services.jellyfin.dataDir}/data/*.db" ];
     };
   };
 }
