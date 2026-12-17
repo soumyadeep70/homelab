@@ -1,5 +1,9 @@
 # Uptime Kuma (status page / monitors). State is embedded SQLite.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  ...
+}:
 {
   options.homelab.uptimeKuma = {
     enable = lib.mkEnableOption "Uptime Kuma";

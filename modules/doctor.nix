@@ -7,11 +7,10 @@
   ...
 }:
 let
-  cfg = config.homelab;
-  routed = lib.filterAttrs (_: s: s.route != null) cfg.services;
+  routed = lib.filterAttrs (_: s: s.route != null) config.homelab.services;
   firstRoute = lib.head (lib.mapAttrsToList (_: s: s.route.subdomain) routed ++ [ "traefik" ]);
-  sqliteOn = cfg.backup.enable && cfg.backup.sqlite.enable;
-  allUnits = lib.unique (lib.concatMap (s: s.units) (lib.attrValues cfg.services));
+  sqliteOn = config.homelab.backup.enable && config.homelab.backup.sqlite.enable;
+  allUnits = lib.unique (lib.concatMap (s: s.units) (lib.attrValues config.homelab.services));
 
   doctor = pkgs.writeShellApplication {
     name = "homelab-doctor";
@@ -39,7 +38,7 @@ let
             echo "== tailnet and admin DNS"
             if ip="$(tailscale ip -4 2>/dev/null | head -n1)" && [ -n "$ip" ]; then
               good "tailnet IP $ip"
-              host='${firstRoute}.${cfg.domain.admin}'
+              host='${firstRoute}.${config.homelab.domain.admin}'
               got="$(getent hosts "$host" | awk '{print $1}' | head -n1 || true)"
               if [ "$got" = "$ip" ]; then good "$host resolves to the tailnet IP"
               else warn "$host resolves to '$got', expected $ip (journalctl -u homelab-admin-dns; DNS may take a minute)"; fi
@@ -47,7 +46,7 @@ let
               echo "== TLS on the admin entrypoint"
               # From the host the request does not come from a tailnet address, so a healthy setup answers 403:
               # a valid certificate (curl verifies it) AND ts-only doing its job.
-              code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:${toString cfg.ports.https}:127.0.0.1" "https://$host/" || true)"
+              code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:${toString config.homelab.ports.https}:127.0.0.1" "https://$host/" || true)"
               case "$code" in
                 403) good "valid certificate, ts-only rejects non-tailnet sources (403)" ;;
                 000) warn "TLS failed: no certificate yet? (journalctl -u traefik | grep -i acme)" ;;
@@ -62,7 +61,7 @@ let
 
       ${lib.optionalString sqliteOn ''
         echo "== SQLite snapshots (what restic actually stores for the databases)"
-        stage=${lib.escapeShellArg cfg.backup.sqlite.stagingDir}
+        stage=${lib.escapeShellArg config.homelab.backup.sqlite.stagingDir}
         if systemctl is-failed --quiet homelab-sqlite-backup.service; then
           warn "the last snapshot run FAILED, so backups carry stale snapshots (journalctl -u homelab-sqlite-backup)"
         else
@@ -88,7 +87,7 @@ let
   };
 in
 {
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf config.homelab.enable {
     environment.systemPackages = [ doctor ];
   };
 }

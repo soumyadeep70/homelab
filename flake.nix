@@ -84,12 +84,11 @@
               set -e
               ${config.pre-commit.installationScript}
             '';
-            init = pkgs.callPackage ./scripts/init.nix { };
           };
           apps = {
             init = {
               type = "app";
-              program = lib.getExe self'.packages.init;
+              program = lib.getExe (pkgs.callPackage ./scripts/init.nix { });
             };
           };
           treefmt = {

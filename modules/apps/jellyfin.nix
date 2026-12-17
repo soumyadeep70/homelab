@@ -1,8 +1,4 @@
 # Jellyfin (media server). Private on purpose: Cloudflare restricts streaming video through its proxy.
-#
-# Compose version: container with `${MEDIA_DIR}:/media:ro`; GPU access via an untracked compose.override.yml.
-# Native version : services.jellyfin; the library path is just a directory; GPU access is two group
-#                  memberships behind one option.
 {
   config,
   lib,

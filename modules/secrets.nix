@@ -6,9 +6,6 @@
   inputs,
   ...
 }:
-let
-  cfg = config.homelab;
-in
 {
   imports = [
     inputs.sops-nix.nixosModules.sops
@@ -36,12 +33,12 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf config.homelab.enable {
     sops = {
-      defaultSopsFile = cfg.secrets.file;
-      validateSopsFiles = cfg.secrets.validate;
+      defaultSopsFile = config.homelab.secrets.file;
+      validateSopsFiles = config.homelab.secrets.validate;
       age = {
-        keyFile = cfg.secrets.ageKeyFile;
+        keyFile = config.homelab.secrets.ageKeyFile;
         generateKey = false;
       };
     };

@@ -1,10 +1,5 @@
 # restic: nightly backup of application state, weekly prune + integrity check.
 #
-# Compose version: one container running three crons (backup, prune, check) over ${DATA_DIR}.
-# Native version : two restic units from services.restic.backups: `homelab` (nightly backup only) and
-#                  `homelab-maintenance` (no paths, so it only runs `forget --prune` and `check`).
-#                  The path list is not hand-written: it is the union of every service's registry entry.
-#
 # SQLite is the one kind of state that must NOT be backed up as plain files. The apps here keep their databases
 # in WAL mode, where recent commits live in `<db>-wal`: copying the main file alone silently loses them, and the
 # copy still passes `PRAGMA integrity_check`. So:
@@ -19,18 +14,20 @@
   ...
 }:
 let
-  cfg = config.homelab;
-  b = cfg.backup;
   systemctl = "${config.systemd.package}/bin/systemctl";
 
   paths = lib.unique (
-    lib.concatMap (s: s.backup.paths) (lib.attrValues cfg.services) ++ b.extraPaths
+    lib.concatMap (s: s.backup.paths) (lib.attrValues config.homelab.services)
+    ++ config.homelab.backup.extraPaths
   );
   excludes = lib.unique (
-    lib.concatMap (s: s.backup.exclude) (lib.attrValues cfg.services) ++ b.extraExclude
+    lib.concatMap (s: s.backup.exclude) (lib.attrValues config.homelab.services)
+    ++ config.homelab.backup.extraExclude
   );
-  sqlitePaths = lib.unique (lib.concatMap (s: s.backup.sqlite) (lib.attrValues cfg.services));
-  sqliteOn = b.sqlite.enable && sqlitePaths != [ ];
+  sqlitePaths = lib.unique (
+    lib.concatMap (s: s.backup.sqlite) (lib.attrValues config.homelab.services)
+  );
+  sqliteOn = config.homelab.backup.sqlite.enable && sqlitePaths != [ ];
   # A live database, and the files SQLite keeps next to it while it is open.
   sqliteExcludes = lib.concatMap (p: [
     p
@@ -40,16 +37,20 @@ let
   ]) sqlitePaths;
 
   sqliteUnits = lib.unique (
-    lib.concatMap (s: lib.optionals (s.backup.sqlite != [ ]) s.units) (lib.attrValues cfg.services)
+    lib.concatMap (s: lib.optionals (s.backup.sqlite != [ ]) s.units) (
+      lib.attrValues config.homelab.services
+    )
   );
 
   common = {
-    inherit (b) repository;
+    inherit (config.homelab.backup) repository;
     passwordFile = config.sops.secrets."restic/password".path;
-    environmentFile = lib.mkIf b.remoteCredentials config.sops.secrets."restic/environment".path;
+    environmentFile =
+      lib.mkIf config.homelab.backup.remoteCredentials
+        config.sops.secrets."restic/environment".path;
   };
 
-  stop = lib.concatMapStringsSep " " (s: "${s}.service") b.quiesceServices;
+  stop = lib.concatMapStringsSep " " (s: "${s}.service") config.homelab.backup.quiesceServices;
 
   snapshotScript = pkgs.writeShellApplication {
     name = "homelab-sqlite-backup";
@@ -59,7 +60,7 @@ let
     ];
     text = ''
       umask 077 # everything written here holds application data: private from the first byte
-      stage="''${HOMELAB_SQLITE_STAGE:-${b.sqlite.stagingDir}}"
+      stage="''${HOMELAB_SQLITE_STAGE:-${config.homelab.backup.sqlite.stagingDir}}"
       mkdir -p "$stage"
       # Temporary files of a large VACUUM go next to the snapshots, not into /tmp (which may be RAM-backed).
       export SQLITE_TMPDIR="$stage"
@@ -155,7 +156,7 @@ let
       # Put the snapshots (restored from restic into the staging directory) back where each service keeps its database.
       #   sudo restic-homelab restore latest --target / ; sudo homelab-sqlite-restore
       umask 077
-      stage="''${HOMELAB_SQLITE_STAGE:-${b.sqlite.stagingDir}}"
+      stage="''${HOMELAB_SQLITE_STAGE:-${config.homelab.backup.sqlite.stagingDir}}"
       force=0
       [ "''${1:-}" = "--force" ] && force=1
 
@@ -275,11 +276,11 @@ in
     };
   };
 
-  config = lib.mkIf (cfg.enable && b.enable) {
+  config = lib.mkIf (config.homelab.enable && config.homelab.backup.enable) {
     sops.secrets = {
       "restic/password" = { };
     }
-    // lib.optionalAttrs b.remoteCredentials { "restic/environment" = { }; };
+    // lib.optionalAttrs config.homelab.backup.remoteCredentials { "restic/environment" = { }; };
 
     services.restic.backups = {
       homelab = common // {
@@ -288,7 +289,7 @@ in
         exclude = excludes ++ lib.optionals sqliteOn sqliteExcludes;
         extraBackupArgs = [ "--tag homelab" ];
         timerConfig = {
-          OnCalendar = b.onCalendar;
+          OnCalendar = config.homelab.backup.onCalendar;
           Persistent = true; # a missed night (machine off) runs at next boot
         };
         backupPrepareCommand = ''
@@ -297,10 +298,10 @@ in
             # stores. A failure must not cost you the file backup; it is reported by the cleanup step.
             ${systemctl} start homelab-sqlite-backup.service || echo "WARNING: SQLite snapshot failed; this backup will carry the previous snapshot" >&2
           ''}
-          ${lib.optionalString (b.quiesceServices != [ ]) "${systemctl} stop ${stop}"}
+          ${lib.optionalString (config.homelab.backup.quiesceServices != [ ]) "${systemctl} stop ${stop}"}
         '';
         backupCleanupCommand = ''
-          ${lib.optionalString (b.quiesceServices != [ ]) "${systemctl} start ${stop}"}
+          ${lib.optionalString (config.homelab.backup.quiesceServices != [ ]) "${systemctl} start ${stop}"}
           ${lib.optionalString sqliteOn ''
             # The files were backed up, but with a stale database snapshot. Make that impossible to miss: a failing
             # post-stop command marks this backup unit as failed (visible in systemctl, the doctor and Alloy).
@@ -316,13 +317,13 @@ in
       homelab-maintenance = common // {
         paths = [ ];
         pruneOpts = [
-          "--keep-daily ${toString b.keep.daily}"
-          "--keep-weekly ${toString b.keep.weekly}"
-          "--keep-monthly ${toString b.keep.monthly}"
+          "--keep-daily ${toString config.homelab.backup.keep.daily}"
+          "--keep-weekly ${toString config.homelab.backup.keep.weekly}"
+          "--keep-monthly ${toString config.homelab.backup.keep.monthly}"
         ];
         runCheck = true;
         timerConfig = {
-          OnCalendar = b.maintenanceOnCalendar;
+          OnCalendar = config.homelab.backup.maintenanceOnCalendar;
           Persistent = true;
         };
       };
@@ -364,7 +365,7 @@ in
 
     homelab.services.backup = {
       units = [ ]; # restic units are matched by pattern in observability.nix
-      backup.paths = lib.optional sqliteOn b.sqlite.stagingDir;
+      backup.paths = lib.optional sqliteOn config.homelab.backup.sqlite.stagingDir;
     };
   };
 }

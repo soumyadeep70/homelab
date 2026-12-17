@@ -1,8 +1,4 @@
 # Grafana Alloy -> Grafana Cloud: host metrics, per-service cgroup metrics, Traefik metrics, journald logs.
-#
-# Compose version: one container with the Docker socket and /, /proc, /sys, /var/lib/docker mounted in.
-# Native version : the nixpkgs Alloy unit (DynamicUser, member of systemd-journal). It reads the host
-#                  directly, so every host mount and the Docker socket disappear.
 {
   config,
   lib,
@@ -10,13 +6,9 @@
   ...
 }:
 let
-  cfg = config.homelab;
-  o = cfg.observability;
-  gc = o.grafanaCloud;
-
   # Units to keep in the systemd collector: everything in the registry plus the plumbing.
   units = lib.unique (
-    lib.concatMap (s: s.units) (lib.attrValues cfg.services)
+    lib.concatMap (s: s.units) (lib.attrValues config.homelab.services)
     ++ [
       "alloy"
       "restic-backups-.*"
@@ -41,7 +33,7 @@ in
     };
   };
 
-  config = lib.mkIf (cfg.enable && o.enable) {
+  config = lib.mkIf (config.homelab.enable && config.homelab.observability.enable) {
     sops.secrets."grafana-cloud/api-token" = { };
     sops.templates."alloy.env" = {
       content = ''
@@ -53,24 +45,24 @@ in
     # Triple backslash-free: Alloy string escaping turns `\\.` into the regex `\.`.
     environment.etc."alloy/config.alloy".source = pkgs.replaceVars ../config/alloy/config.alloy {
       UNIT_INCLUDE = "(${lib.concatStringsSep "|" units})\\\\.service";
-      TRAEFIK_METRICS_ADDR = "127.0.0.1:${toString cfg.ports.traefikInternal}";
+      TRAEFIK_METRICS_ADDR = "127.0.0.1:${toString config.homelab.ports.traefikInternal}";
     };
 
     services.alloy = {
       enable = true;
       environmentFile = config.sops.templates."alloy.env".path;
       extraFlags = [
-        "--server.http.listen-addr=127.0.0.1:${toString cfg.ports.alloy}"
+        "--server.http.listen-addr=127.0.0.1:${toString config.homelab.ports.alloy}"
         "--disable-reporting"
       ];
     };
 
     # URLs and user IDs are identifiers, not credentials: plain environment, token via the env file.
     systemd.services.alloy.environment = {
-      GCLOUD_PROM_URL = gc.promUrl;
-      GCLOUD_PROM_USER = gc.promUser;
-      GCLOUD_LOKI_URL = gc.lokiUrl;
-      GCLOUD_LOKI_USER = gc.lokiUser;
+      GCLOUD_PROM_URL = config.homelab.observability.grafanaCloud.promUrl;
+      GCLOUD_PROM_USER = config.homelab.observability.grafanaCloud.promUser;
+      GCLOUD_LOKI_URL = config.homelab.observability.grafanaCloud.lokiUrl;
+      GCLOUD_LOKI_USER = config.homelab.observability.grafanaCloud.lokiUser;
     };
 
     # Alloy's state is a WAL that can be rebuilt; deliberately not part of the registry's backup paths.
