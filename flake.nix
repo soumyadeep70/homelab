@@ -61,7 +61,6 @@
           self',
           config,
           pkgs,
-          lib,
           ...
         }:
         {
@@ -84,12 +83,6 @@
               set -e
               ${config.pre-commit.installationScript}
             '';
-          };
-          apps = {
-            init = {
-              type = "app";
-              program = lib.getExe (pkgs.callPackage ./scripts/init.nix { });
-            };
           };
           treefmt = {
             flakeFormatter = true;
