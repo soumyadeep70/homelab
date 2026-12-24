@@ -4,7 +4,6 @@ on:
   pull_request:
   schedule:
     - cron: "0 5 * * 6" # weekly: catches upstream nixpkgs/sops-nix breakage even when the repo is quiet
-
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -14,13 +13,10 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-
       - name: Flake check
         run: nix flake check --all-systems
-
       - name: Build the host closure (not activated)
         run: nix build .#nixosConfigurations.homelab.config.system.build.toplevel --no-link
-
       - name: Validate the rendered Alloy pipeline with the real Alloy binary
         run: |
           cfg=$(nix build .#nixosConfigurations.homelab.config.environment.etc.\"alloy/config.alloy\".source --no-link --print-out-paths)

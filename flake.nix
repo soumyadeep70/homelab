@@ -76,6 +76,7 @@
                   nixd
                   jq
                   gnumake
+                  prek
                 ])
                 ++ [ config.treefmt.build.wrapper ];
             };
@@ -94,6 +95,7 @@
               nixfmt.enable = true;
               mdformat.enable = true;
               shellcheck.enable = true;
+              yamlfmt.enable = true;
               actionlint.enable = true;
             };
             settings = {
@@ -111,6 +113,7 @@
             };
           };
           pre-commit.settings = {
+            package = pkgs.prek;
             excludes = [ "flake.lock" ];
             hooks = {
               treefmt.enable = true;
