@@ -1,0 +1,37 @@
+{
+  "lsp": {
+    "nixd": {
+      "binary": {
+        "path": "nixd"
+      },
+      "settings": {
+        "nixd": {
+          "nixpkgs": {
+            "expr": "import (builtins.getFlake (builtins.toString ./.)).inputs.nixpkgs { }"
+          },
+          "options": {
+            "nixos": {
+              "expr": "(builtins.getFlake (builtins.toString ./.)).nixosConfigurations.homelab.options"
+            }
+          }
+        }
+      }
+    }
+  },
+
+  "tab_size": 2,
+  "hard_tabs": false,
+  "format_on_save": "on",
+  "ensure_final_newline_on_save": true,
+  "remove_trailing_whitespace_on_save": true,
+  "terminal": {
+    "shell": {
+      "program": "bash"
+    }
+  },
+
+  "file_scan_exclusions": ["**/result", "**/result-*", "**/.direnv"],
+  "file_types": {
+    "GitHub Actions": [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+  }
+}

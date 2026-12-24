@@ -1,5 +1,5 @@
 {
-  "name": "homelab-nix",
+  "name": "homelab",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
 
   "features": {
@@ -9,10 +9,6 @@
     }
   },
 
-  "remoteUser": "vscode",
-
-  // Extensions start with this PATH: the feature adds /nix/var/nix/profiles/default/bin; the second entry is where
-  // post-create.sh installs the dev tools (nil, nixfmt, shellcheck, sops, ...).
   "remoteEnv": {
     "PATH": "${containerEnv:PATH}:/home/vscode/.nix-profile/bin"
   },
@@ -20,7 +16,7 @@
   "postCreateCommand": {
     "configure-git": "git config --global --add safe.directory \"$PWD\"",
     "wait-for-nix-daemon": "until nix store info >/dev/null 2>&1; do echo 'Waiting for Nix daemon...'; sleep 2; done",
-    "setup-devtools-and-hooks": "nix profile add .#dev-tools .#pre-commit-setup && setup-pre-commit",
+    "setup-devtools-and-hooks": "rm -f .pre-commit-config.yaml && nix profile add .#dev-tools .#pre-commit-setup && setup-pre-commit",
     "check-flake-metadata": "nix flake metadata >/dev/null || echo \"warning: could not prefetch flake inputs (offline?)\" >&2"
   },
 
@@ -33,6 +29,9 @@
         "github.vscode-github-actions",
         "ms-vscode.makefile-tools"
       ]
+    },
+    "zed": {
+      "extensions": ["nix", "github-actions", "make"]
     }
   },
 
