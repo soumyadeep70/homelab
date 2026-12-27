@@ -1,23 +1,18 @@
 {
   "name": "homelab",
-  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
 
-  "features": {
-    "ghcr.io/devcontainers/features/nix:1": {
-      "multiUser": true,
-      "extraNixConfig": "experimental-features = nix-command flakes"
-    }
+  "build": {
+    "dockerfile": "Dockerfile"
   },
 
-  "remoteEnv": {
-    "PATH": "${containerEnv:PATH}:/home/vscode/.nix-profile/bin"
-  },
+  "remoteUser": "noob",
+
+  "overrideCommand": false,
 
   "postCreateCommand": {
     "configure-git": "git config --global --add safe.directory \"$PWD\"",
-    "wait-for-nix-daemon": "until nix store info >/dev/null 2>&1; do echo 'Waiting for Nix daemon...'; sleep 2; done",
     "setup-devtools-and-hooks": "rm -f .pre-commit-config.yaml && nix profile add .#dev-tools .#pre-commit-setup && setup-pre-commit",
-    "check-flake-metadata": "nix flake metadata >/dev/null || echo \"warning: could not prefetch flake inputs (offline?)\" >&2"
+    "fetch-flake-metadata": "nix flake metadata >/dev/null || echo \"warning: could not prefetch flake inputs (offline?)\" >&2"
   },
 
   "customizations": {
@@ -31,7 +26,7 @@
       ]
     },
     "zed": {
-      "extensions": ["nix", "github-actions", "make"]
+      "extensions": ["nix", "github-actions", "make", "dockerfile"]
     }
   },
 
