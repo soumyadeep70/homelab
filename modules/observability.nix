@@ -1,4 +1,4 @@
-# Grafana Alloy -> Grafana Cloud: host metrics, per-service cgroup metrics, Traefik metrics, journald logs.
+# Grafana Alloy -> Grafana Cloud: host metrics, per-service cgroup metrics, Caddy metrics, journald logs.
 {
   config,
   lib,
@@ -45,7 +45,7 @@ in
     # Triple backslash-free: Alloy string escaping turns `\\.` into the regex `\.`.
     environment.etc."alloy/config.alloy".source = pkgs.replaceVars ../config/alloy/config.alloy {
       UNIT_INCLUDE = "(${lib.concatStringsSep "|" units})\\\\.service";
-      TRAEFIK_METRICS_ADDR = "127.0.0.1:${toString config.homelab.ports.traefikInternal}";
+      CADDY_METRICS_ADDR = "127.0.0.1:${toString config.homelab.ports.caddyAdmin}";
     };
 
     services.alloy = {

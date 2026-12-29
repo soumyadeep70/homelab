@@ -24,7 +24,7 @@
 
   # The default "loose" reverse-path filter makes the firewall load an xt_rpfilter / fib rule, i.e. a
   # kernel module the *host* must provide. A container cannot load modules. The filter is redundant here:
-  # admin ports are only opened on tailscale0 and every router is behind `ts-only`, so a spoofed source
+  # admin ports are only opened on tailscale0 and every virtual host rejects non-tailnet sources, so a spoofed source
   # on eth0 gets nowhere. Remove this line if your Incus host has the module and you want the filter.
   networking.firewall.checkReversePath = lib.mkForce false;
 

@@ -1,5 +1,5 @@
 # AdGuard Home: DNS + ad blocking for the tailnet.
-# DNS on :53 (opened on tailscale0 only), web UI on loopback behind Traefik.
+# DNS on :53 (opened on tailscale0 only), web UI on loopback behind Caddy.
 {
   config,
   lib,

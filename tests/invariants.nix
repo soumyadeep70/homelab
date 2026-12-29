@@ -4,8 +4,8 @@
 let
   inherit (pkgs) lib;
   cfg = nixos.config;
-  traefik = cfg.services.traefik;
-  routers = traefik.dynamicConfigOptions.http.routers;
+  inherit (cfg.services) caddy;
+  vhosts = lib.attrValues caddy.virtualHosts;
   fw = cfg.networking.firewall;
   ts = cfg.services.tailscale.interfaceName;
   nightly = cfg.services.restic.backups.homelab;
@@ -31,24 +31,24 @@ let
     "admin ports are NOT open globally" =
       lib.intersectLists adminPorts (fw.allowedTCPPorts ++ fw.allowedUDPPorts) == [ ];
 
-    "every router is behind the ts-only middleware" = lib.all (r: lib.elem "ts-only" r.middlewares) (
-      lib.attrValues routers
-    );
+    "every virtual host rejects non-tailnet sources" = lib.all (
+      v:
+      lib.hasInfix "@outside not remote_ip ${toString cfg.homelab.tailnetCidrs}\nrespond @outside 403" v.extraConfig
+    ) vhosts;
 
-    "every router is on the TLS entrypoint only" = lib.all (r: r.entryPoints == [ "websecure" ]) (
-      lib.attrValues routers
-    );
+    "every virtual host uses the wildcard certificate" = lib.all (
+      v: v.useACMEHost == cfg.homelab.domain.admin
+    ) vhosts;
 
-    "ts-only allows exactly the tailnet ranges" =
-      traefik.dynamicConfigOptions.http.middlewares.ts-only.ipAllowList.sourceRange
-      == cfg.homelab.tailnetCidrs;
+    "Caddy's admin/metrics endpoint is loopback-only" =
+      lib.hasInfix "admin 127.0.0.1:" caddy.globalConfig;
 
-    "traefik's API/metrics entrypoint is loopback-only" =
-      lib.hasPrefix "127.0.0.1:" traefik.staticConfigOptions.entryPoints.traefik.address;
-
-    "every upstream behind Traefik is on loopback" = lib.all (
-      svc: lib.hasPrefix "http://127.0.0.1:" (lib.head svc.loadBalancer.servers).url
-    ) (lib.attrValues traefik.dynamicConfigOptions.http.services);
+    "every upstream behind Caddy is on loopback" = lib.all (
+      v:
+      lib.all (
+        line: !(lib.hasPrefix "reverse_proxy " line) || lib.hasPrefix "reverse_proxy 127.0.0.1:" line
+      ) (lib.splitString "\n" v.extraConfig)
+    ) vhosts;
 
     "no secret is rendered into the Nix store" =
       lib.all (s: lib.hasPrefix "/run/secrets" s.path) (lib.attrValues cfg.sops.secrets)
@@ -58,11 +58,9 @@ let
       !(cfg.services.paperless.settings ? PAPERLESS_DBHOST)
       && (cfg.services.paperless.settings.PAPERLESS_DBENGINE or "sqlite") == "sqlite";
 
-    "the databases of Paperless and Uptime Kuma are registered for snapshotting" =
-      (
-        !cfg.homelab.paperless.enable || lib.elem "${cfg.services.paperless.dataDir}/db.sqlite3" sqlitePaths
-      )
-      && (!cfg.homelab.uptimeKuma.enable || lib.elem "/var/lib/private/uptime-kuma/kuma.db" sqlitePaths);
+    "the database of Paperless is registered for snapshotting" =
+      !cfg.homelab.paperless.enable
+      || lib.elem "${cfg.services.paperless.dataDir}/db.sqlite3" sqlitePaths;
 
     "every registered SQLite database is excluded from the raw backup, with its -wal/-shm/-journal" =
       !sqliteOn

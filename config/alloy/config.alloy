@@ -2,7 +2,7 @@
 //
 // Credentials and endpoints arrive through the unit's environment (see modules/observability.nix):
 // URLs and user IDs are plain Nix options, the API token comes from sops-nix.
-// Two placeholders in this file (UNIT_INCLUDE and TRAEFIK_METRICS_ADDR, wrapped in at-signs) are filled
+// Two placeholders in this file (UNIT_INCLUDE and CADDY_METRICS_ADDR, wrapped in at-signs) are filled
 // in by Nix at build time.
 //
 // Job names follow Grafana Cloud's Linux integration conventions so its dashboards fit.
@@ -62,10 +62,10 @@ prometheus.scrape "services" {
   scrape_interval = "60s"
 }
 
-// ---------- traefik metrics (loopback-only `traefik` entrypoint) ----------
-prometheus.scrape "traefik" {
-  job_name        = "traefik"
-  targets         = [{"__address__" = "@TRAEFIK_METRICS_ADDR@", "instance" = constants.hostname}]
+// ---------- caddy metrics (loopback-only admin endpoint) ----------
+prometheus.scrape "caddy" {
+  job_name        = "caddy"
+  targets         = [{"__address__" = "@CADDY_METRICS_ADDR@", "instance" = constants.hostname}]
   forward_to      = [prometheus.remote_write.cloud.receiver]
   scrape_interval = "60s"
 }

@@ -1,4 +1,5 @@
 {
+  "language_servers": ["nixd", "!nil"],
   "lsp": {
     "nixd": {
       "binary": {

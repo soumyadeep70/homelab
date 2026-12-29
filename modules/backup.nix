@@ -248,7 +248,7 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       example = [
-        "uptime-kuma"
+        "adguardhome"
         "jellyfin"
       ];
       description = ''

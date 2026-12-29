@@ -2,7 +2,7 @@
 #
 # Every app module declares what it is once, in `homelab.services.<name>`:
 # which systemd units make it up, where its web UI listens, which paths hold state, which
-# SQLite databases it keeps. The generic modules (Traefik, restic, Alloy, doctor) only read the registry,
+# SQLite databases it keeps. The generic modules (Caddy, restic, Alloy, doctor) only read the registry,
 # so adding a service never means editing four other files.
 {
   config,
@@ -106,7 +106,7 @@ in
         "100.64.0.0/10"
         "fd7a:115c:a1e0::/48"
       ];
-      description = "Source ranges the `ts-only` middleware accepts: Tailscale's CGNAT and ULA ranges.";
+      description = "Source ranges Caddy accepts: Tailscale's CGNAT and ULA ranges.";
     };
 
     ports = lib.mkOption {
@@ -132,9 +132,8 @@ in
               http = 80;
               https = 443;
               dns = 53;
-              uptimeKuma = 3001;
               adguardUi = 3002;
-              traefikInternal = 8080;
+              caddyAdmin = 2019; # admin API and metrics
               jellyfin = 8096; # fixed by Jellyfin's own network.xml; listed so collisions are caught
               alloy = 12345;
               cloudflared = 2000;

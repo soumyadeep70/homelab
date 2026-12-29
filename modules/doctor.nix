@@ -8,7 +8,7 @@
 }:
 let
   routed = lib.filterAttrs (_: s: s.route != null) config.homelab.services;
-  firstRoute = lib.head (lib.mapAttrsToList (_: s: s.route.subdomain) routed ++ [ "traefik" ]);
+  firstRoute = lib.head (lib.mapAttrsToList (_: s: s.route.subdomain) routed ++ [ "doctor" ]);
   sqliteOn = config.homelab.backup.enable && config.homelab.backup.sqlite.enable;
   allUnits = lib.unique (lib.concatMap (s: s.units) (lib.attrValues config.homelab.services));
 
@@ -45,11 +45,11 @@ let
 
               echo "== TLS on the admin entrypoint"
               # From the host the request does not come from a tailnet address, so a healthy setup answers 403:
-              # a valid certificate (curl verifies it) AND ts-only doing its job.
+              # a valid certificate (curl verifies it) AND the tailnet check doing its job.
               code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:${toString config.homelab.ports.https}:127.0.0.1" "https://$host/" || true)"
               case "$code" in
-                403) good "valid certificate, ts-only rejects non-tailnet sources (403)" ;;
-                000) warn "TLS failed: no certificate yet? (journalctl -u traefik | grep -i acme)" ;;
+                403) good "valid certificate, Caddy rejects non-tailnet sources (403)" ;;
+                000) warn "TLS failed: no certificate yet? (journalctl -u acme-order-renew-${config.homelab.domain.admin})" ;;
                 *)   warn "unexpected HTTP $code from the admin entrypoint" ;;
               esac
             else

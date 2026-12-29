@@ -23,7 +23,6 @@
   };
 
   homelab.adguard.enable = true;
-  homelab.uptimeKuma.enable = true;
 
   homelab.jellyfin = {
     enable = true;
