@@ -1,15 +1,11 @@
 # Operations
 
-How to deploy it, run it, recover it, and move to it from the compose repo.
-The reasoning behind the choices is in [DESIGN.md](DESIGN.md).
-
 1. [Before you start](#1-before-you-start)
 1. [First deploy](#2-first-deploy)
 1. [Verify it](#3-verify-it)
 1. [Day-to-day](#4-day-to-day)
 1. [Secrets](#5-secrets)
 1. [Backups and disaster recovery](#6-backups-and-disaster-recovery)
-1. [Migrating from the compose repo](#7-migrating-from-the-compose-repo)
 1. [Troubleshooting](#8-troubleshooting)
 1. [Running in an Incus container](#9-running-in-an-incus-container)
 
@@ -17,12 +13,12 @@ ______________________________________________________________________
 
 ## 1. Before you start
 
-You need the same accounts as the compose version. Nothing here is new, but the values land in different places.
+Create the following and put them in correct locations.
 
 | Account | What you create | Goes to |
-|---|---|---|
+| ----------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | **Tailscale** | A reusable auth key tagged `tag:homelab` (Settings → Keys) | sops `tailscale/auth-key` |
-| **Cloudflare** | An API token for your zone with *Zone:Zone:Read* and *Zone:DNS:Edit* | sops `cloudflare/dns-api-token` |
+| **Cloudflare** | An API token for your zone with _Zone:Zone:Read_ and _Zone:DNS:Edit_ | sops `cloudflare/dns-api-token` |
 | **Grafana Cloud** | An access-policy token with `metrics:write` and `logs:write`, plus the Prometheus and Loki URLs and user IDs | token → sops `grafana-cloud/api-token`; URLs and IDs → `hosts/homelab/default.nix` |
 
 Tailscale needs `tag:homelab` to exist with an owner, and an ACL that lets you reach it. A minimal example
@@ -31,7 +27,13 @@ Tailscale needs `tag:homelab` to exist with an owner, and an ACL that lets you r
 ```json
 {
   "tagOwners": { "tag:homelab": ["autogroup:admin"] },
-  "acls": [ { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:homelab:*"] } ]
+  "acls": [
+    {
+      "action": "accept",
+      "src": ["autogroup:member"],
+      "dst": ["tag:homelab:*"]
+    }
+  ]
 }
 ```
 
@@ -44,10 +46,20 @@ ______________________________________________________________________
 
 ## 2. First deploy
 
+Create age keypair to encrypt your secrets.
+
+```sh
+mkdir -p ~/.config/sops/age
+age-keygen -o ~/.config/sops/age/keys.txt
+chmod 600 ~/.config/sops/age/keys.txt
+```
+
+Update .sops.yaml with your generated public key. Now create a copy of `secrets/homelab.example.yaml` as
+`secrets/homelab.yaml` and put your credentials there. Finally run the following to encrypt it.
+
 ```sh
 # 1. secrets
-nix run .#init                           # age key + .sops.yaml + secrets/homelab.yaml
-sops secrets/homelab.yaml                # fill in every REPLACE_ME
+sops encrypt -i secrets.yaml
 ```
 
 > **Back up the age key now** (`~/.config/sops/age/keys.txt`) in a password manager, and the generated restic
@@ -65,7 +77,7 @@ make check
 ```
 
 `acme.useStaging = true` for the very first deploy keeps you clear of Let's Encrypt rate limits while you iron
-out DNS or tokens. Flip it back to `false` and deploy again; Traefik issues the real certificate.
+out DNS or tokens. Flip it back to `false` and deploy again; `security.acme` issues the real certificate.
 
 ```sh
 # 4a. the machine already runs NixOS
@@ -94,15 +106,14 @@ sudo homelab-doctor
 ```
 
 It checks, in this order: every registered service's units; the tailnet IP; that `*.<admin domain>` resolves to
-it (give the DNS updater a minute after first boot); that Traefik serves a valid certificate and answers **403**
-to a non-tailnet source (that is *success*: the certificate verified and `ts-only` rejected the request, which
+it (give the DNS updater a minute after first boot); that Caddy serves a valid certificate and answers **403**
+to a non-tailnet source (that is _success_: the certificate verified and Caddy rejected the request, which
 comes from `127.0.0.1`); every non-loopback listener, for you to read; the health and age of the SQLite snapshots
 (a failed last run, or a snapshot older than 36 hours, is flagged); and the next run and last result of both backup timers.
 
 From a **device on your tailnet**:
 
-1. `https://docs.<admin domain>` (Paperless), `https://status.<admin domain>` (Kuma),
-   `https://media.<admin domain>` (Jellyfin), `https://dns.<admin domain>` (AdGuard), `https://traefik.<admin domain>`.
+1. `https://docs.<admin domain>` (Paperless), `https://media.<admin domain>` (Jellyfin), `https://dns.<admin domain>` (AdGuard).
 
 From a device **not** on the tailnet (a phone on mobile data, Tailscale off): all of the above must fail to connect.
 That is the test that matters.
@@ -115,7 +126,7 @@ ______________________________________________________________________
 ## 4. Day-to-day
 
 | I want to | Do |
-|---|---|
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
 | Change a setting | edit `hosts/homelab/default.nix` → `make check` → `make diff` → `make switch` |
 | See what a change will do first | `make diff` (package and unit changes, via `nvd`) |
 | Update everything | `make update` → `make check` → `make diff` → `make switch` |
@@ -128,8 +139,7 @@ ______________________________________________________________________
 | Back up right now | `sudo systemctl start restic-backups-homelab` |
 | Add a service | see "Adding a service" in the README |
 
-Nothing updates itself. That matches the compose repo (updates happen when you run `make update`), and
-is a deliberate default; `system.autoUpgrade` is two lines if you want it.
+Nothing updates itself. Updates happen when you run `make update`; `system.autoUpgrade` is two lines if you want it.
 
 ______________________________________________________________________
 
@@ -138,7 +148,7 @@ ______________________________________________________________________
 - **Edit:** `sops secrets/homelab.yaml`, then `make switch`. Every secret and template declares `restartUnits`,
   so the service that uses a changed value is restarted by the deploy. You do not restart anything by hand.
 - **Rotate a token** (Cloudflare, Tailscale, Grafana): create the new one in the provider's console, update the sops value, `make switch`.
-- **Removing a secret you no longer use** (for example the old `forgejo/*` and `paperless/db-password` keys): `sops unset secrets/homelab.yaml '["forgejo"]'` and `sops unset secrets/homelab.yaml '["paperless"]["db-password"]'`. Leaving them is harmless; the build only fails on *missing* secrets.
+- **Removing a secret you no longer use** (for example the old `forgejo/*` and `paperless/db-password` keys): `sops unset secrets/homelab.yaml '["forgejo"]'` and `sops unset secrets/homelab.yaml '["paperless"]["db-password"]'`. Leaving them is harmless; the build only fails on _missing_ secrets.
 - **Add a second admin or a backup key:** add another `age:` recipient in `.sops.yaml`, then `sops updatekeys secrets/homelab.yaml`.
 - **Paperless admin password** is re-applied whenever the sops value changes (DESIGN.md D9). Treat sops as the truth.
 - **Never** put a secret in `hosts/` or `modules/`: anything in Nix is world-readable in `/nix/store`. The invariants test
@@ -149,16 +159,16 @@ ______________________________________________________________________
 ## 6. Backups and disaster recovery
 
 **What is covered.** The nightly job backs up everything the registry lists: Paperless's data directory
-(documents, index), Jellyfin's data, Uptime Kuma, AdGuard, Traefik's `acme.json`, and **snapshots of every SQLite database**
+(documents, index), Jellyfin's data, AdGuard, `/var/lib/acme`, and **snapshots of every SQLite database**
 (DESIGN.md D13 explains why those are snapshots and not files). **Not** backed up on purpose: Tailscale state (a restored
-machine is a *new* node) and Alloy's WAL.
+machine is a _new_ node) and Alloy's WAL.
 
 **restic is your only copy.** Everything is local now, so the repository is the whole safety net. Point
 `homelab.backup.repository` somewhere that is not this machine (an external disk, a NAS mount, or a remote), and rehearse a
 restore once.
 
 **How the databases are backed up.** Before each run, `homelab-sqlite-backup` snapshots every registered database into
-`/var/lib/homelab-backups/sqlite` while the apps keep running; restic stores those snapshots and *excludes the live files*. You
+`/var/lib/homelab-backups/sqlite` while the apps keep running; restic stores those snapshots and _excludes the live files_. You
 can run it by hand (`sudo systemctl start homelab-sqlite-backup`) and read its output with `journalctl -u homelab-sqlite-backup`.
 If a snapshot fails, the files are still backed up, but the backup unit is marked **failed** so you notice
 (`systemctl --failed`, `sudo homelab-doctor`).
@@ -173,17 +183,17 @@ sudo restic-homelab restore latest --target /tmp/restore-test --include /var/lib
 
 1. Install NixOS on new hardware (`make install TARGET=root@<ip>`, or any NixOS install plus this repo).
 
-1. Put your **age key** at `/var/lib/sops-nix/key.txt` (from your password manager) *before* the first activation.
+1. Put your **age key** at `/var/lib/sops-nix/key.txt` (from your password manager) _before_ the first activation.
 
 1. `make switch`. All services come up with **empty** state (new, empty databases).
 
 1. Restore the state. This is two steps, and the second one is not optional:
 
    ```sh
-   sudo systemctl stop paperless-web paperless-scheduler paperless-consumer paperless-task-queue jellyfin uptime-kuma adguardhome
+   sudo systemctl stop paperless-web paperless-scheduler paperless-consumer paperless-task-queue jellyfin adguardhome
    sudo restic-homelab restore latest --target /     # files, plus the database snapshots into /var/lib/homelab-backups/sqlite
    sudo homelab-sqlite-restore                       # puts each snapshot back where its service keeps the database
-   sudo systemctl start paperless-web paperless-scheduler paperless-consumer paperless-task-queue jellyfin uptime-kuma adguardhome
+   sudo systemctl start paperless-web paperless-scheduler paperless-consumer paperless-task-queue jellyfin adguardhome
    ```
 
    restic restores ownership and the paths are absolute, so documents and other files land where the services expect them.
@@ -199,116 +209,17 @@ sudo restic-homelab restore latest --target /tmp/restore-test --include /var/lib
 
 ______________________________________________________________________
 
-## 7. Migrating from the compose repo
-
-Most state moves by copying files, and both stacks can share one restic repository. The exception is **Paperless's
-database**: the compose stack kept it in PostgreSQL at Neon, and this flake runs Paperless on SQLite. A database cannot be moved by
-copying a file, so Paperless's own exporter and importer carry it (7.1 and 7.3). Do it on a new machine, or stop the compose
-stack first (`make down`) so nothing writes mid-copy.
-
-> **Do a dry run on a scratch VM first.** The path mappings below come from reading the compose files and the
-> NixOS modules; I could not run a migration in my environment. Treat step 3 as a checklist to verify, not a guarantee.
-
-### 7.0 Version check (do this before anything else): never downgrade a database
-
-Compose used `paperless-ngx:latest`. If that container is *newer* than the version in this flake (see DESIGN.md D1),
-the NixOS service would run migrations *backwards*, which Django does not support. Check the version shown in Paperless's UI against the
-table in DESIGN.md. If yours is newer, wait for nixpkgs to catch up or pull Paperless from `nixos-unstable` as a second flake input.
-The same rule applies, less often, to Jellyfin.
-
-### 7.1 Prepare
-
-```sh
-make down                                  # on the compose host
-# keep a copy of: .env.enc (or the decrypted values), your age key, ${DATA_DIR}, the restic repo
-```
-
-Bring the *same values* into this repo: Tailscale/Cloudflare/Grafana tokens and the restic password.
-
-**Export Paperless first, while the old stack is still running** (the compose file mounts `${DATA_DIR}/paperless/export` at
-`/usr/src/paperless/export`):
-
-```sh
-docker exec paperless document_exporter ../export     # documents + all metadata, independent of the database engine
-```
-
-Keep the Neon project until the new instance is verified: it is your rollback.
-
-### 7.2 Deploy empty, then stop
-
-Deploy this flake (`make switch`), confirm `homelab-doctor` is happy, then stop the apps so you can fill in their state:
-
-```sh
-sudo systemctl stop paperless-web paperless-scheduler paperless-consumer paperless-task-queue jellyfin uptime-kuma adguardhome
-```
-
-### 7.3 Move the state
-
-Let `D` be the old `${DATA_DIR}`. **Verify each mapping on your data before you rely on it.**
-
-| Old (compose) | New (NixOS) | Notes |
-|---|---|---|
-| `D/paperless/export/` | imported, see below | The export from 7.1. It replaces `data/` and `media/`: the importer rebuilds the database, documents and thumbnails. **Do not copy `data/` or `media/` as well.** |
-| `D/paperless/consume/` | `/var/lib/paperless/consume/` | Only if there is anything waiting in it. |
-| `D/uptime-kuma/` | `/var/lib/private/uptime-kuma/` | **Version change 1 → 2** (DESIGN.md D11): copy `kuma.db` aside first and read upstream's migration notes, or start fresh. |
-| `D/adguard/conf/AdGuardHome.yaml` | `/var/lib/private/AdGuardHome/AdGuardHome.yaml` | Restores your admin login, filters and rewrites. The Nix settings (listen addresses, ports) are merged over it at start. |
-| `D/adguard/work/data/` | `/var/lib/private/AdGuardHome/data/` | Query log and stats. |
-| `D/jellyfin/config/` | `/var/lib/jellyfin/` | Jellyfin stores absolute container paths (`/config`, `/media`) in its database. Either make `/media` exist on the host (`systemd.tmpfiles.rules = [ "L+ /media - - - - /srv/media" ]`) and keep library paths as they were, or re-add libraries and rescan. |
-| `D/jellyfin/cache/` | nothing | Cache; regenerated. |
-| `D/traefik/letsencrypt/` | nothing | The certificate is re-issued (use `acme.useStaging` first if you are iterating). |
-| `D/tailscale/` | nothing | **Never copy it.** The host registers as a new node; delete the old `homelab-*` node. |
-| `D/arcane/` | nothing | Arcane is gone (DESIGN.md D16). |
-| `MEDIA_DIR` | `homelab.jellyfin.mediaDir` (default `/srv/media`) | Mount your media disk there. |
-
-**Import Paperless** (Paperless's documented way to change database engine; I have not run this migration, so dry-run it):
-
-```sh
-sudo install -d -o paperless -g paperless /var/lib/paperless/export
-sudo cp -a D/paperless/export/. /var/lib/paperless/export/ && sudo chown -R paperless:paperless /var/lib/paperless/export
-sudo paperless-manage migrate                                   # make sure the SQLite schema exists
-sudo paperless-manage document_importer /var/lib/paperless/export
-sudo paperless-manage document_index reindex
-```
-
-The importer expects an empty target. If it complains about existing data (the module creates the admin user on first start), stop
-the Paperless units, delete `/var/lib/paperless/db.sqlite3*`, run `migrate` again, and re-import. Afterwards the old export directory can go.
-
-If the data is already in your restic repository, restore it to a scratch directory instead of copying live files
-(old snapshots use the container's `/data/...` paths, not these):
-
-```sh
-sudo restic-homelab restore latest --target /tmp/old-data      # then copy per the table above
-```
-
-### 7.4 Start, check, cut over
-
-```sh
-sudo systemctl start paperless-web paperless-scheduler paperless-consumer paperless-task-queue jellyfin uptime-kuma adguardhome
-sudo homelab-doctor
-```
-
-Check each app from a tailnet device (documents searchable, AdGuard login works), then:
-
-1. Point your tailnet DNS (if you used it) at the new host's tailnet IP.
-1. Remove the old tailnet node; decommission the compose host after a few days of the new backups succeeding.
-
-Rollback during the first days is cheap: the compose host's data is untouched (you only *copied* and *exported*), and the Neon database
-is still there, so you can `make up` on the old host. Anything you add to the new Paperless after the cutover does not exist on the old one,
-so decide quickly rather than letting both drift.
-
-______________________________________________________________________
-
-## 8. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Likely cause | Look at |
-|---|---|---|
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Build fails: "admin-plane port(s) … open on ALL interfaces" | something put 80/443/53 in `networking.firewall.allowedTCPPorts` | remove it; homelab opens them on `tailscale0` itself |
 | Build fails: "duplicate port number" | two services share a port | `homelab.ports` |
 | Activation fails decrypting secrets | age key not at `homelab.secrets.ageKeyFile`, or `secrets/homelab.yaml` is still the placeholder | `ls -l /var/lib/sops-nix/key.txt`; re-run `nix run .#init` |
 | Tailscale never comes up | bad/expired auth key, or no `/dev/net/tun` | `journalctl -u tailscaled-autoconnect` |
 | `*.<admin>` does not resolve | DNS updater failed (token scope, zone name) | `journalctl -u homelab-admin-dns`; doctor line "resolves to" |
-| Doctor: "TLS failed" / browser certificate error | ACME not done yet or DNS-01 failing | `journalctl -u traefik \| grep -i acme`; token needs Zone:DNS:Edit on the zone; try `acme.useStaging` |
-| Browser says connection refused from the tailnet | firewall rule missing or the service is down | `sudo ss -ltnp`; `systemctl status traefik`; the doctor lists non-loopback listeners |
+| Doctor: "TLS failed" / browser certificate error | ACME not done yet or DNS-01 failing | `journalctl -u 'acme-*'`; token needs Zone:DNS:Edit on the zone; try `acme.useStaging` |
+| Browser says connection refused from the tailnet | firewall rule missing or the service is down | `sudo ss -ltnp`; `systemctl status caddy`; the doctor lists non-loopback listeners |
 | Paperless reports `database is locked` | SQLite allows one writer; a long import is holding it | `journalctl -u paperless-web`; wait, or retry after the import. Paperless waits 5 s by default |
 | `restic-backups-homelab` is **failed** but the files were backed up | the SQLite snapshot step failed, so the backup holds the previous snapshots | `journalctl -u homelab-sqlite-backup`; `sudo homelab-doctor`; fix, then `sudo systemctl start restic-backups-homelab` |
 | `homelab-sqlite-restore` says "refusing" | a service that owns a database is running | stop the units it names, then run it again (`--force` only if you are sure) |
@@ -323,7 +234,7 @@ From there everything is `systemctl` and `journalctl`. There is no separate brea
 
 ______________________________________________________________________
 
-## 9. Running in an Incus container
+## 8. Running in an Incus container
 
 The flake has a second output, `homelab-incus`: the **same** host configuration with
 `hosts/homelab/incus.nix` in place of `hardware-configuration.nix`. It works in an unprivileged
@@ -331,7 +242,7 @@ system container, but three things are required on the **Incus side**. The Nix c
 and without them the config evaluates fine and then fails at runtime.
 
 | Requirement | Why | Failure without it |
-|---|---|---|
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
 | `security.nesting=true` | The NixOS units use systemd sandboxing (private `/tmp`, `ProtectSystem`, `PrivateUsers`, `DynamicUser`), which needs namespaces inside the container | services die with `status=226/NAMESPACE` |
 | `/dev/net/tun` passed in | Tailscale needs a real `tailscale0` interface. Userspace-networking mode would not work: it creates no interface, so the `tailscale0` firewall rules would match nothing | `tailscaled` fails; nothing is reachable |
 | Host kernel has netfilter (`nf_tables` / iptables), and is 6.4 or newer | The container manages its own firewall but cannot load modules; sops-nix's tmpfs secrets are only safe against swap from 6.4 | firewall unit fails, or secrets could reach swap on an old kernel |
@@ -342,7 +253,7 @@ What `incus.nix` changes, and why (all evaluated, none run: see DESIGN.md D19):
   new generation on every switch. **Without it the container reboots into its original image and your config is gone.**
 - `sops.useTmpfs = true`: sops-nix's default ramfs cannot be mounted in an unprivileged container.
 - `networking.firewall.checkReversePath = false`: avoids needing a kernel module only the host can load.
-  The filter is redundant for this design (admin ports exist only on `tailscale0`, plus `ts-only`).
+  The filter is redundant for this design (admin ports exist only on `tailscale0`, plus the source check in Caddy).
 
 ### Create and deploy
 
